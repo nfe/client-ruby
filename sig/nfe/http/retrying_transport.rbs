@@ -15,12 +15,14 @@ module Nfe
       private
 
       def retry_again?: (Integer attempt, Nfe::Http::Request request) -> bool
+      def retry_error_again?: (Integer attempt, Nfe::Http::Request request, Nfe::ApiConnectionError error) -> bool
       def delay_for_response: (Integer attempt, Nfe::Http::Response response) -> Float
       def parse_retry_after: (Nfe::Http::Response response) -> Integer?
       def log_start: (Nfe::Http::Request request) -> void
-      def log_retry: (Nfe::Http::Request request, attempt: Integer, delay: (Float | Integer), ?status: Integer?, ?error: untyped) -> void
-      def log_final_error: (Nfe::Http::Request request, ?response: Nfe::Http::Response?, ?error: untyped) -> void
-      def truncate: (untyped body, ?Integer limit) -> String
+      def log_retry: (Nfe::Http::Request request, attempt: Integer, delay: (Float | Integer), ?status: Integer?, ?error: Nfe::ApiConnectionError?) -> void
+      def log_final_error: (Nfe::Http::Request request, ?response: Nfe::Http::Response?, ?error: Nfe::ApiConnectionError?) -> void
+      def error_detail: (Nfe::ApiConnectionError error) -> String
+      def status_detail: (Nfe::Http::Response response) -> String
       def safe_log: () { () -> untyped } -> untyped
     end
   end

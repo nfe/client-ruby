@@ -105,13 +105,62 @@ RSpec.describe Nfe::Http::RetryingTransport do
     expect(slept).to be_empty
   end
 
-  it "retries a POST that carries an idempotency key" do
+  it "does not retry a POST that carries an idempotency key" do
     fake.enqueue(response(503)).enqueue(response(201))
 
     result = transport.call(post_request(idempotency_key: "9f1c-key"))
 
-    expect(result.status).to eq(201)
-    expect(fake.call_count).to eq(2)
+    expect(result.status).to eq(503)
+    expect(fake.call_count).to eq(1)
+    expect(slept).to be_empty
+  end
+
+  describe "the POST rule (method and failure phase)" do
+    it "does not retry a POST on 429" do
+      fake.enqueue(response(429, headers: { "retry-after" => "1" })).enqueue(response(201))
+
+      result = transport.call(post_request)
+
+      expect(result.status).to eq(429)
+      expect(fake.call_count).to eq(1)
+      expect(slept).to be_empty
+    end
+
+    it "does not retry a POST with a key after a :maybe_sent timeout, keeping the phase" do
+      fake.enqueue(Nfe::TimeoutError.new("read timeout", phase: :maybe_sent)).enqueue(response(201))
+
+      expect { transport.call(post_request(idempotency_key: "9f1c-key")) }
+        .to raise_error(Nfe::TimeoutError) { |error| expect(error.phase).to eq(:maybe_sent) }
+      expect(fake.call_count).to eq(1)
+      expect(slept).to be_empty
+    end
+
+    it "retries a POST whose connection never opened, then returns the success" do
+      fake.enqueue(Nfe::ApiConnectionError.new("refused", phase: :not_established)).enqueue(response(201))
+
+      result = transport.call(post_request)
+
+      expect(result.status).to eq(201)
+      expect(fake.call_count).to eq(2)
+      expect(slept.length).to eq(1)
+    end
+
+    it "gives up on a POST after max_retries :not_established failures, keeping the phase" do
+      fake.enqueue(Nfe::ApiConnectionError.new("refused", phase: :not_established))
+
+      expect { transport.call(post_request) }
+        .to raise_error(Nfe::ApiConnectionError) { |error| expect(error.phase).to eq(:not_established) }
+      expect(fake.call_count).to eq(Nfe::Http::RetryPolicy.default.max_retries + 1)
+    end
+
+    it "retries a GET after a :maybe_sent network error" do
+      fake.enqueue(Nfe::ApiConnectionError.new("reset", phase: :maybe_sent)).enqueue(response(200))
+
+      result = transport.call(get_request)
+
+      expect(result.status).to eq(200)
+      expect(fake.call_count).to eq(2)
+    end
   end
 
   it "retries a network error then propagates it after exhaustion" do
@@ -131,7 +180,7 @@ RSpec.describe Nfe::Http::RetryingTransport do
     expect(fake.call_count).to eq(2)
   end
 
-  it "does not retry a network error on a non-idempotent POST" do
+  it "does not retry a POST on a network error built without a phase" do
     fake.enqueue(Nfe::ApiConnectionError.new("boom"))
 
     expect { transport.call(post_request) }.to raise_error(Nfe::ApiConnectionError)
@@ -173,6 +222,35 @@ RSpec.describe Nfe::Http::RetryingTransport do
       expect(line).to include("[REDACTED]")
       expect(line).not_to include("secret-key")
       expect(line).not_to include("sensitive-body")
+    end
+
+    it "keeps the response body out of the final-failure line and logs the request id" do
+      cnpj = "11.111.111/1111-11"
+      captured = []
+      allow(logger).to receive(:error) { |line| captured << line }
+      fake.enqueue(response(500, headers: { "x-request-id" => "req_42" },
+                                 body: %({"message":"CNPJ #{cnpj} invalido"})))
+
+      transport(policy: Nfe::Http::RetryPolicy.none, logger: logger).call(get_request)
+
+      line = captured.join("\n")
+      expect(line).to include("status=500")
+      expect(line).to include("request_id=req_42")
+      expect(line).not_to include(cnpj)
+      expect(line).not_to include("invalido")
+    end
+
+    it "logs the failure phase of a network error" do
+      warned = []
+      failed = []
+      allow(logger).to receive(:warn) { |line| warned << line }
+      allow(logger).to receive(:error) { |line| failed << line }
+      fake.enqueue(Nfe::ApiConnectionError.new("refused", phase: :not_established))
+
+      expect { transport(logger: logger).call(post_request) }.to raise_error(Nfe::ApiConnectionError)
+      expect(warned.size).to eq(Nfe::Http::RetryPolicy.default.max_retries)
+      expect(warned).to all(include("phase=not_established"))
+      expect(failed.join).to include("error=Nfe::ApiConnectionError phase=not_established")
     end
 
     it "logs error on a network failure without raising from logging" do

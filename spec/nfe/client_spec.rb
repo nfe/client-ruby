@@ -98,6 +98,78 @@ RSpec.describe Nfe::Client do
     end
   end
 
+  describe "Idempotency-Key header" do
+    def post_with(key)
+      client.request(:post, family: :main, path: "/v1/companies/c1/serviceinvoices",
+                            body: "{}", idempotency_key: key)
+    end
+
+    it "sends the key as the Idempotency-Key header" do
+      fake = with_fake_transport(client)
+      post_with("order-42")
+
+      sent = fake.requests.last
+      expect(sent.headers["Idempotency-Key"]).to eq("order-42")
+      expect(sent.idempotency_key).to eq("order-42")
+    end
+
+    it "sends no header for a nil or an empty key" do
+      fake = with_fake_transport(client)
+      post_with(nil)
+      post_with("")
+
+      expect(fake.requests.map(&:headers)).to all(satisfy { |headers| !headers.key?("Idempotency-Key") })
+    end
+
+    it "rejects a key with a control character before any HTTP request" do
+      fake = with_fake_transport(client)
+
+      ["a\r\nb", "a\u0000b", "a\tb"].each do |key|
+        expect { post_with(key) }.to raise_error(Nfe::InvalidRequestError, /idempotency_key/)
+      end
+      expect(fake.call_count).to eq(0)
+    end
+
+    it "sends a long key without a length limit" do
+      fake = with_fake_transport(client)
+      post_with("k" * 300)
+
+      expect(fake.requests.last.headers["Idempotency-Key"]).to eq("k" * 300)
+    end
+
+    it "sends a non-String key in its string form" do
+      fake = with_fake_transport(client)
+      post_with(42)
+
+      expect(fake.requests.last.headers["Idempotency-Key"]).to eq("42")
+    end
+
+    it "wins over a caller header with the same name" do
+      fake = with_fake_transport(client)
+      client.request(:post, family: :main, path: "/v1/x", headers: { "Idempotency-Key" => "stale" },
+                            idempotency_key: "fresh")
+
+      expect(fake.requests.last.headers["Idempotency-Key"]).to eq("fresh")
+    end
+
+    it "is redacted in the start log line of a real RetryingTransport" do
+      lines = []
+      logger = double("DuckLogger", warn: nil, error: nil)
+      allow(logger).to receive(:info) { |line| lines << line }
+      fake = FakeTransport.new([Nfe::Http::Response.new(status: 202)])
+      logged = described_class.new(api_key: "key")
+      allow(logged).to receive(:build_transport)
+        .and_return(Nfe::Http::RetryingTransport.new(inner: fake, sleep_fn: ->(_) {}, logger: logger))
+
+      logged.request(:post, family: :main, path: "/v1/companies/c1/serviceinvoices",
+                            body: "{}", idempotency_key: "idem-secret-123")
+
+      expect(fake.requests.last.headers["Idempotency-Key"]).to eq("idem-secret-123")
+      expect(lines.join).to match(/"Idempotency-Key"\s*=>\s*"\[REDACTED\]"/)
+      expect(lines.join).not_to include("idem-secret-123")
+    end
+  end
+
   describe "thread safety" do
     it "returns one shared instance to concurrent first readers" do
       shared = described_class.new(api_key: "key")

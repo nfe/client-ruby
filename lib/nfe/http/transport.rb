@@ -22,6 +22,11 @@ module Nfe
     # * SHALL raise ONLY {Nfe::ApiConnectionError} (or its subclass
     #   {Nfe::TimeoutError}) on network failures — connection refused, DNS,
     #   TLS, read/connect timeouts.
+    # * SHOULD set +phase:+ on that error: +:not_established+ when the request
+    #   was provably never written (the connection never opened), and
+    #   +:maybe_sent+ otherwise. An error raised without +phase:+ is
+    #   +:maybe_sent+, so {Nfe::Http::RetryingTransport} never re-sends a
+    #   +POST+ on it.
     # * SHALL NOT follow HTTP 202 responses or redirects automatically; it
     #   SHALL preserve the raw status and the +Location+ header so the caller
     #   can implement the async Pending/Issued contract.

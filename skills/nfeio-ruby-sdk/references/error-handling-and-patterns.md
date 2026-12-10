@@ -33,43 +33,62 @@ begin
   client.product_invoices.create(company_id: id, data: payload)
 rescue Nfe::AuthenticationError, Nfe::AuthorizationError => e
   logger.error(e.to_h); raise           # chave errada/sem permissão — não re-tentar
-rescue Nfe::RateLimitError => e
-  sleep(e.retry_after || 5); retry
 rescue Nfe::InvalidRequestError => e
   logger.warn(e.to_h)                   # payload inválido — corrija, não re-tente
-rescue Nfe::TimeoutError => e
-  retry_with_same_idempotency_key       # ver abaixo
+rescue Nfe::ApiConnectionError => e
+  handle_network_error(e, payload)      # decide pela fase — ver "Emissão segura"
 rescue Nfe::Error => e
-  report(e.to_h); raise
+  report(e.to_h); raise                 # inclui 429/5xx: a nota pode existir
 end
 ```
 
 ## Retries
 
 O SDK já re-tenta no transporte (`max_retries`, padrão 3, com backoff +
-jitter) para falhas transitórias. Configure no construtor:
+jitter), mas só o que é seguro repetir:
+
+| Método | 429 | 5xx | `:not_established` | `:maybe_sent` |
+|---|---|---|---|---|
+| `GET`, `HEAD`, `PUT`, `DELETE` | repete | repete | repete | repete |
+| `POST` (com ou sem `idempotency_key:`) | não | não | repete | não |
 
 ```ruby
 Nfe::Client.new(api_key: key, max_retries: 5, timeout: 30)
 ```
 
-> Emissões de nota não são re-tentadas cegamente — use `idempotency_key` para
-> reenviar com segurança.
+## Emissão segura
 
-## Idempotência
+`idempotency_key:` (nas emissões) vira o header `Idempotency-Key`, mas a API
+**ignora** esse header hoje: ela não deduplica emissões. Reenviar uma emissão
+depois de um timeout de leitura, 429 ou 5xx pode gerar uma segunda nota.
 
-`idempotency_key:` (nas emissões) vira o header `Idempotency-Key`. Como o SDK
-**não** re-tenta emissões automaticamente, reenviar com a **mesma** chave após um
-timeout deixa o servidor deduplicar (não emite duas notas).
+`Nfe::ApiConnectionError#phase` (herdado por `Nfe::TimeoutError`) diz se o
+pedido pode ter chegado à API:
+
+- `:not_established` — o pedido não saiu (DNS, conexão recusada, timeout de
+  conexão, TLS). O SDK já repetiu dentro de `max_retries`. Reenviar é seguro.
+- `:maybe_sent` — a nota pode existir (timeout de leitura, reset). Concilie
+  antes de reenviar.
 
 ```ruby
-key = SecureRandom.uuid
-begin
-  client.service_invoices.create(company_id: id, data: payload, idempotency_key: key)
-rescue Nfe::TimeoutError
-  client.service_invoices.create(company_id: id, data: payload, idempotency_key: key)  # mesma chave
+def handle_network_error(error, payload)
+  if error.phase == :not_established
+    enqueue_resend(payload)   # o pedido não saiu: reenviar é seguro
+  else
+    reconcile(payload)        # a nota pode existir: confira antes de reenviar
+  end
 end
 ```
+
+Para que um reenvio indevido seja recusado, em vez de virar outra nota:
+
+- NF-e e NFC-e: série e número no payload. A API (ou a SEFAZ, cStat 539) recusa
+  o reenvio da mesma venda.
+- NFS-e: `externalId` no payload. A API recusa um `externalId` repetido com
+  HTTP 400.
+
+> **Nunca** gere `retry` de uma emissão depois de `Nfe::RateLimitError`,
+> `Nfe::ServerError` ou `:maybe_sent` sem conciliar antes.
 
 ## Multi-tenant (`request_options`)
 

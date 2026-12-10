@@ -15,13 +15,29 @@ module Nfe
     # subclass {Nfe::TimeoutError}) on network failure, and never follows a
     # redirect or 202.
     #
-    # Connections are pooled per origin (<tt>"host:port"</tt>) and kept alive for
-    # TCP/TLS reuse. The pool is guarded by a +Mutex+ and follows a
-    # checkout/check-in model: a connection is removed from the idle list while a
-    # request is in flight and only returned afterwards. A single instance is
-    # therefore safe to share across threads (Rails/Sidekiq/Puma): two in-flight
-    # requests never share the same socket, and a connection broken by a network
-    # error is closed instead of being returned to the pool.
+    # Idempotent requests (+GET+, +HEAD+, +PUT+, +DELETE+) use connections
+    # pooled per origin (<tt>"host:port"</tt>) and kept alive for TCP/TLS reuse.
+    # The pool is guarded by a +Mutex+ and follows a checkout/check-in model: a
+    # connection is removed from the idle list while a request is in flight and
+    # only returned afterwards. A single instance is therefore safe to share
+    # across threads (Rails/Sidekiq/Puma): two in-flight requests never share
+    # the same socket, and a connection broken by a network error is closed
+    # instead of being returned to the pool.
+    #
+    # A non-idempotent request (+POST+) opens a connection of its own, sends
+    # +Connection: close+, and closes the connection after the exchange; it
+    # never goes back to the pool. On a new connection, +Net::HTTP+ never
+    # reconnects inside +#request+, so the failure point gives the phase:
+    #
+    # * a failure while the connection opens (+start+: DNS, TCP, TLS, proxy
+    #   +CONNECT+) raises with +phase: :not_established+;
+    # * a failure during the exchange (+request+: write, read) raises with
+    #   +phase: :maybe_sent+.
+    #
+    # On the pooled path, a failure while a new connection opens is also
+    # +:not_established+, and any failure inside +request+ is +:maybe_sent+,
+    # even when +Net::HTTP+ reconnected internally. Idempotent requests are
+    # retried in both phases, so the imprecision costs nothing.
     #
     # TLS is always enforced for +https+ origins with
     # +OpenSSL::SSL::VERIFY_PEER+; verification is never disabled. An optional
@@ -29,6 +45,16 @@ module Nfe
     class NetHttp
       # Seconds an idle pooled connection is kept open for reuse.
       KEEP_ALIVE_TIMEOUT = 30
+
+      # Low-level exceptions that end an HTTP exchange. +Timeout::Error+ covers
+      # +Net::OpenTimeout+, +Net::ReadTimeout+ and +Net::WriteTimeout+;
+      # +IOError+ covers +EOFError+; +SystemCallError+ covers every +Errno::*+.
+      # +Net::ProtocolError+ is translated only while a connection opens (a
+      # proxy that refuses the +CONNECT+ tunnel); see the private +translate+.
+      NETWORK_ERRORS = [
+        Timeout::Error, SocketError, SystemCallError, OpenSSL::SSL::SSLError,
+        Net::HTTPBadResponse, IOError, Net::ProtocolError
+      ].freeze
 
       def initialize(default_open_timeout: 10, default_read_timeout: 60, ca_file: nil)
         @default_open_timeout = default_open_timeout
@@ -40,31 +66,62 @@ module Nfe
 
       # Executes +request+ and returns an {Nfe::Http::Response}. Raises
       # {Nfe::TimeoutError} on open/read timeout and {Nfe::ApiConnectionError} on
-      # any other network-level failure.
+      # any other network-level failure, both with the failure +phase+ and the
+      # original exception as +cause+.
       def call(request)
         uri = URI.parse(request.url)
-        key = origin_key(uri)
-        http = nil
-        begin
-          # checkout starts the connection (http.start), which can itself raise a
-          # network error (e.g. ECONNREFUSED) — keep it inside the rescue.
-          http = checkout(key, uri, request)
-          net_response = http.request(build_net_request(uri, request))
-          checkin(key, http)
-          build_response(net_response)
-        rescue Timeout::Error => e
-          # Net::OpenTimeout and Net::ReadTimeout both descend from Timeout::Error.
-          discard(http) if http
-          raise Nfe::TimeoutError, e.message
-        rescue SocketError, SystemCallError, OpenSSL::SSL::SSLError,
-               Net::HTTPBadResponse, IOError => e
-          # IOError covers EOFError; SystemCallError covers all Errno::* errors.
-          discard(http) if http
-          raise Nfe::ApiConnectionError, e.message
-        end
+        return call_pooled(uri, request) if request.idempotent?
+
+        call_dedicated(uri, request)
       end
 
       private
+
+      # Idempotent request on a pooled, kept-alive connection.
+      def call_pooled(uri, request)
+        key = origin_key(uri)
+        http = nil
+        phase = :not_established
+        begin
+          # checkout may open a new connection (http.start): still :not_established.
+          http = checkout(key, uri, request)
+          phase = :maybe_sent
+          net_response = http.request(build_net_request(uri, request))
+          checkin(key, http)
+          build_response(net_response)
+        rescue *NETWORK_ERRORS => e
+          discard(http) if http
+          raise translate(e, phase)
+        end
+      end
+
+      # Non-idempotent request on a connection of its own, closed after use.
+      def call_dedicated(uri, request)
+        net_request = build_net_request(uri, request, close: true)
+        http = build_connection(uri)
+        apply_timeouts(http, request)
+        phase = :not_established
+        begin
+          http.start
+          phase = :maybe_sent
+          build_response(http.request(net_request))
+        rescue *NETWORK_ERRORS => e
+          raise translate(e, phase)
+        ensure
+          discard(http)
+        end
+      end
+
+      # Maps a low-level exception to the SDK error that carries +phase+. Ruby
+      # sets the original exception as +cause+, because the caller raises the
+      # result inside its +rescue+. A +Net::ProtocolError+ raised after the
+      # connection opened is returned untranslated, as before.
+      def translate(error, phase)
+        return error if error.is_a?(Net::ProtocolError) && phase != :not_established
+        return Nfe::TimeoutError.new(error.message, phase: phase) if error.is_a?(Timeout::Error)
+
+        Nfe::ApiConnectionError.new(error.message, phase: phase)
+      end
 
       # Removes an idle connection for +key+ from the pool (or builds a fresh,
       # started one) and hands it to the caller. While the connection is in flight
@@ -82,7 +139,10 @@ module Nfe
         @mutex.synchronize { (@pool[key] ||= []) << http }
       end
 
-      # Closes a connection broken by a network error so it is never reused.
+      # Closes a connection so it is never reused: one broken by a network
+      # error, or the dedicated connection of a non-idempotent request. It
+      # calls +finish+ only on a started connection, so it never replaces the
+      # original error with an +IOError+.
       def discard(http)
         http.finish if http.started?
       rescue IOError, SystemCallError
@@ -115,11 +175,13 @@ module Nfe
 
       # Builds the appropriate Net::HTTP request object, copying headers and body
       # from the {Nfe::Http::Request} and defaulting +Accept-Encoding: gzip+ when
-      # the caller has not set it.
-      def build_net_request(uri, request)
+      # the caller has not set it. With +close: true+ it sends
+      # +Connection: close+, so the server also ends the dedicated connection.
+      def build_net_request(uri, request, close: false)
         net_request = request_class(request.method).new(uri)
         request.headers.each { |name, value| net_request[name.to_s] = value }
         net_request["Accept-Encoding"] = "gzip" unless accept_encoding_set?(request.headers)
+        net_request["Connection"] = "close" if close
         net_request.body = request.body unless request.body.nil?
         net_request
       end

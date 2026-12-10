@@ -47,6 +47,7 @@ module Nfe
                         query: Hash[untyped, untyped], body: untyped,
                         headers: Hash[untyped, untyped], idempotency_key: String?,
                         request_options: Nfe::RequestOptions?) -> Nfe::Http::Request
+    def idempotency_header: (untyped key) -> Hash[String, String]
     def default_headers: (String? api_key) -> Hash[String, untyped]
     def resource: (Symbol name) -> untyped
     def transport_for: (Symbol family) -> untyped

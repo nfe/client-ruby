@@ -43,6 +43,7 @@ result = client.service_invoices.create(
     cityServiceCode: "2690",
     description: "Consultoria",
     servicesAmount: 1500.0,
+    externalId: "pedido-1234",          # recomendado: a API recusa um externalId repetido (HTTP 400)
     borrower: {
       type: "LegalEntity",
       name: "Cliente Ltda",
@@ -50,7 +51,7 @@ result = client.service_invoices.create(
       email: "fiscal@cliente.com"
     }
   },
-  idempotency_key: SecureRandom.uuid   # opcional, mas recomendado
+  idempotency_key: SecureRandom.uuid   # opcional; vai no header, mas a API o ignora hoje
 )
 
 invoice =

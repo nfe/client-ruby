@@ -33,7 +33,10 @@ module Nfe
       # @param body [String, nil] raw request body, or nil.
       # @param open_timeout [Numeric, nil] per-call connect timeout override.
       # @param read_timeout [Numeric, nil] per-call read timeout override.
-      # @param idempotency_key [String, nil] optional key; makes a POST retry-eligible.
+      # @param idempotency_key [String, nil] informational only. {Nfe::Client}
+      #   sends it as the +Idempotency-Key+ header, and transports send only
+      #   +headers+. The NFE.io API ignores the header today, and the key does
+      #   not change whether a request is retried.
       def initialize(method:, base_url:, path:, headers: {}, query: {}, body: nil,
                      open_timeout: nil, read_timeout: nil, idempotency_key: nil)
         super
@@ -54,13 +57,16 @@ module Nfe
         "#{base}#{separator}#{URI.encode_www_form(query)}"
       end
 
-      # Whether this request is safe to retry.
+      # Whether this request is safe to retry after any transient failure.
       #
-      # @return [Boolean] true for GET/HEAD/PUT/DELETE (case-insensitive) or any
-      #   request carrying a non-nil +idempotency_key+.
+      # Depends only on the HTTP method. The +idempotency_key+ plays no part,
+      # because the NFE.io API does not deduplicate on it. A non-idempotent
+      # request (+POST+) is retried only when its connection never opened; see
+      # {RetryingTransport}.
+      #
+      # @return [Boolean] true for GET/HEAD/PUT/DELETE (case-insensitive), false
+      #   for POST and any other method.
       def idempotent?
-        return true unless idempotency_key.nil?
-
         %w[GET HEAD PUT DELETE].include?(method.to_s.upcase)
       end
     end

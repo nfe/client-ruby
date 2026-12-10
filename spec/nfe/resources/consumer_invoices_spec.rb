@@ -57,9 +57,16 @@ RSpec.describe Nfe::Resources::ConsumerInvoices do
         expect(JSON.parse(last_request.body)).to eq({ "totalAmount" => 10 })
       end
 
-      it "forwards idempotency_key on the request" do
+      it "sends idempotency_key as the Idempotency-Key header" do
         consumer_invoices.create(company_id: "co", data: {}, idempotency_key: "order-42")
         expect(last_request.idempotency_key).to eq("order-42")
+        expect(last_request.headers["Idempotency-Key"]).to eq("order-42")
+      end
+
+      it "sends no Idempotency-Key header without a key" do
+        consumer_invoices.create(company_id: "co", data: {})
+        expect(last_request.idempotency_key).to be_nil
+        expect(last_request.headers).not_to have_key("Idempotency-Key")
       end
 
       it "threads per-call request_options without mutating the client" do
@@ -124,6 +131,7 @@ RSpec.describe Nfe::Resources::ConsumerInvoices do
       expect(last_request.url)
         .to start_with("https://api.nfse.io/v2/companies/co/statetaxes/st-1/consumerinvoices")
       expect(last_request.idempotency_key).to eq("k1")
+      expect(last_request.headers["Idempotency-Key"]).to eq("k1")
     end
 
     it "validates the state_tax_id before HTTP" do

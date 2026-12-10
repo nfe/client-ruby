@@ -4,8 +4,10 @@ module Nfe
     MESSAGE_KEYS: Array[String]
     ERROR_CODE_KEYS: Array[String]
     CONTROL_CHARS: Regexp
+    REQUEST_ID_HEADERS: Array[String]
 
     def self?.from_response: (untyped response) -> Nfe::Error
+    def self?.request_id: (untyped response) -> String?
     def self?.from_network_error: (Exception exception) -> Nfe::ApiConnectionError
     def self?.error_class_for: (Integer status) -> singleton(Nfe::Error)
     def self?.parse_body: (String? body) -> untyped
