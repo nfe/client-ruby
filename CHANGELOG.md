@@ -7,6 +7,8 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.2.0] - 2026-12-10
+
 > Corrige o risco de nota em duplicidade da issue
 > [nfe/client-ruby#20](https://github.com/nfe/client-ruby/issues/20): o SDK
 > repetia o `POST` de emissão quando recebia `idempotency_key:`, mas a API não
@@ -185,7 +187,8 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 - Última versão da série `0.x` (legada, baseada em `rest-client`). Congelada, sem manutenção.
 
-[Não lançado]: https://github.com/nfe/client-ruby/compare/v1.1.0...HEAD
+[Não lançado]: https://github.com/nfe/client-ruby/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/nfe/client-ruby/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/nfe/client-ruby/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/nfe/client-ruby/compare/v0.3.2...v1.0.0
 [0.3.2]: https://github.com/nfe/client-ruby/releases/tag/v0.3.2
