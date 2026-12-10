@@ -51,10 +51,18 @@ RSpec.describe Nfe::Resources::ServiceInvoices do
         .to raise_error(Nfe::InvoiceProcessingError)
     end
 
-    it "forwards idempotency_key on the request" do
+    it "sends idempotency_key as the Idempotency-Key header" do
       transport.enqueue(json(status: 201, body: { "id" => "si_1" }.to_json))
       invoices.create(company_id: "co_1", data: {}, idempotency_key: "order-42")
       expect(last_request.idempotency_key).to eq("order-42")
+      expect(last_request.headers["Idempotency-Key"]).to eq("order-42")
+    end
+
+    it "sends no Idempotency-Key header without a key" do
+      transport.enqueue(json(status: 201, body: { "id" => "si_1" }.to_json))
+      invoices.create(company_id: "co_1", data: {})
+      expect(last_request.idempotency_key).to be_nil
+      expect(last_request.headers).not_to have_key("Idempotency-Key")
     end
 
     it "applies per-call request_options without mutating the client" do

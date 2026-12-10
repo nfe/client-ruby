@@ -38,6 +38,13 @@ module Nfe
   end
 
   class ApiConnectionError < Error
+    PHASES: Array[Symbol]
+
+    attr_reader phase: Symbol
+
+    def initialize: (?String? message, ?phase: Symbol, **untyped kwargs) -> void
+
+    def to_h: () -> Hash[Symbol, untyped]
   end
 
   class TimeoutError < ApiConnectionError

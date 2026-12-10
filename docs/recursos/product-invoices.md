@@ -66,10 +66,17 @@ else
 end
 ```
 
-:::tip Idempotência
-Tanto `create` quanto `create_with_state_tax` aceitam `idempotency_key:` (header
-`Idempotency-Key`) e `request_options:` (overrides por chamada). Em retentativas,
-reutilize a **mesma** chave para evitar emissão duplicada.
+:::tip Evite NF-e duplicada
+O SDK não repete o `POST` de emissão quando ele pode ter chegado à API. Ele só
+repete quando a conexão nem abriu (`Nfe::ApiConnectionError#phase ==
+:not_established`). Depois de um timeout de leitura, um 5xx ou um 429, a nota
+pode existir: confira antes de reenviar.
+
+Informe série e número no payload. A API (ou a SEFAZ, com cStat 539) recusa o
+reenvio da mesma venda, então um reenvio indevido falha em vez de virar outra
+nota. `create` e `create_with_state_tax` aceitam `idempotency_key:` (header
+`Idempotency-Key`) e `request_options:` (overrides por chamada), mas a API ignora
+o header hoje.
 :::
 
 ## Listar com `environment` obrigatório

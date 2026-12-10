@@ -41,13 +41,15 @@ result = client.service_invoices_rtc.create(
   data: {
     borrower: { type: "LegalEntity", name: "Cliente Ltda", federalTaxNumber: "12345678000199" },
     servicesAmount: 100.0,
+    externalId: "pedido-1234",            # recomendado: a API recusa um externalId repetido
     ibsCbs: {
       cbs: { /* ... */ },
       ibs: { /* ... */ }
     }
   },
-  idempotency_key: SecureRandom.uuid
+  idempotency_key: SecureRandom.uuid      # opcional; vai no header, mas a API o ignora hoje
 )
+# O SDK só repete este POST quando a conexão nem abriu (Nfe::ApiConnectionError#phase).
 
 invoice =
   if result.issued?

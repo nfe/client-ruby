@@ -90,7 +90,9 @@ module Nfe
     #   endpoints/keys (prod vs. test is set in the account at app.nfe.io).
     # @param timeout [Integer] read timeout in seconds (must be positive).
     # @param open_timeout [Integer] connect timeout in seconds (must be positive).
-    # @param max_retries [Integer] retry budget (non-negative).
+    # @param max_retries [Integer] retry budget (non-negative). GET, HEAD, PUT
+    #   and DELETE are retried on 429, 5xx and network errors; a POST only when
+    #   its connection never opened (see {Nfe::Http::RetryingTransport}).
     # @param logger [Object, nil] optional logger.
     # @param user_agent_suffix [String, nil] appended to the SDK User-Agent.
     # @param base_url_overrides [Hash{Symbol=>String}] per-family escape hatch.

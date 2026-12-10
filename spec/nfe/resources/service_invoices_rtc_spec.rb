@@ -86,16 +86,18 @@ RSpec.describe Nfe::Resources::ServiceInvoicesRtc do
       expect(parsed["servicesAmount"]).to eq(1000.0)
     end
 
-    it "forwards idempotency_key on the request when present" do
+    it "sends idempotency_key as the Idempotency-Key header when present" do
       transport.enqueue(response(status: 201, body: { "id" => "si_rtc_1" }.to_json))
       resource.create(company_id: "co_1", data: rtc_payload, idempotency_key: "order-rtc-42")
       expect(last_request.idempotency_key).to eq("order-rtc-42")
+      expect(last_request.headers["Idempotency-Key"]).to eq("order-rtc-42")
     end
 
-    it "omits the idempotency_key when absent" do
+    it "omits the idempotency_key and the header when absent" do
       transport.enqueue(response(status: 201, body: { "id" => "si_rtc_1" }.to_json))
       resource.create(company_id: "co_1", data: rtc_payload)
       expect(last_request.idempotency_key).to be_nil
+      expect(last_request.headers).not_to have_key("Idempotency-Key")
     end
 
     it "applies per-call request_options without mutating the client" do

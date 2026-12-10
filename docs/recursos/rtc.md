@@ -51,6 +51,13 @@ Host `api.nfe.io` sob `/v1`, mesmo host do `client.service_invoices` clássico.
 | `cancel(company_id:, invoice_id:)` | Cancela (síncrono). | `Nfe::ServiceInvoice` |
 | `download_cancellation_xml(company_id:, invoice_id:)` | XML do evento de cancelamento (e110001). | `String` binária |
 
+:::note `idempotency_key:` e retentativa
+O `create` segue a regra da NFS-e clássica. O SDK só repete o `POST` quando a
+conexão nem abriu, e a API ignora o header `Idempotency-Key` hoje. Envie
+`externalId` no payload para que um reenvio indevido seja recusado. Veja
+[NFS-e](./service-invoices.md).
+:::
+
 ### Emitir uma NFS-e RTC
 
 O grupo `ibsCbs` (com `operationIndicator` e `classCode`) seleciona o layout.
@@ -138,6 +145,13 @@ etc. pertencem a `Nfe::Generated::ProductInvoiceRtcV1`.
 :::warning Downloads retornam URI, não bytes
 Como no recurso clássico de produto, os downloads retornam um
 `Nfe::NfeFileResource` (atributo `uri`), e não os bytes do arquivo.
+:::
+
+:::note `idempotency_key:` e retentativa
+`create` e `create_with_state_tax` seguem a regra da NF-e clássica. O SDK só
+repete o `POST` quando a conexão nem abriu, e a API ignora o header
+`Idempotency-Key` hoje. Informe série e número no payload para que um reenvio
+indevido seja recusado. Veja [NF-e](./product-invoices.md).
 :::
 
 ### Emitir uma NF-e RTC

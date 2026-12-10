@@ -7,6 +7,58 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.2.0] - 2026-12-10
+
+> Corrige o risco de nota em duplicidade da issue
+> [nfe/client-ruby#20](https://github.com/nfe/client-ruby/issues/20): o SDK
+> repetia o `POST` de emissão quando recebia `idempotency_key:`, mas a API não
+> deduplica por esse header. Para `POST`, a regra de retentativa passa a ser a
+> do SDK Python.
+
+### Corrigido
+
+- **Retentativa de `POST`**: com `idempotency_key:`, um `POST` de emissão era
+  repetido até 3 vezes em 429, 5xx, timeout de leitura e reset de conexão. A API
+  ignora o header `Idempotency-Key` e pode criar a nota mesmo quando responde
+  5xx, então cada repetição podia emitir outra nota. Agora um `POST` só é
+  repetido quando a conexão nem abriu (`:not_established`), com ou sem chave.
+  `GET`, `HEAD`, `PUT` e `DELETE` seguem como antes.
+- **Header `Idempotency-Key`**: a chave passada em `idempotency_key:` não saía
+  no pedido. Agora o `Client` envia o header, e todo transporte o recebe em
+  `Request#headers`. A doc diz que a API ignora o header hoje.
+- **Log de falha final**: a linha `error` do logger deixa de gravar os primeiros
+  256 bytes do corpo da resposta, que podiam trazer CNPJ ou CPF. A linha traz o
+  método, a URL, o status e o `request_id`.
+- A doc, o YARD e a skill deixam de ensinar o reenvio de uma emissão "com a
+  mesma chave" e o `retry` de `create` depois de `Nfe::RateLimitError`.
+
+### Adicionado
+
+- `Nfe::ApiConnectionError#phase` (herdado por `Nfe::TimeoutError`):
+  `:not_established` quando o pedido não saiu do cliente (DNS, conexão recusada,
+  timeout de conexão, TLS, proxy que recusa o túnel) e `:maybe_sent` quando ele
+  pode ter chegado à API (timeout de leitura, reset, resposta malformada). Um
+  erro criado sem fase vale `:maybe_sent`. `#to_h` inclui a fase.
+- Seção "Retentativas e emissão segura" no `README.md`.
+
+### Alterado
+
+- Todo `POST` usa uma conexão própria, fora do pool, com `Connection: close`, e
+  é repetido só quando essa conexão não abriu. Isso vale também para
+  inutilização, cadastros, upload de certificado, cálculo de tributos e
+  manifestação: antes, um `POST` sem chave nunca era repetido.
+- Um proxy que recusa o túnel `CONNECT` passa a levantar
+  `Nfe::ApiConnectionError` com `:not_established`, em qualquer método. Antes, a
+  exceção do `net/http` (`Net::HTTPClientException` e afins) escapava sem
+  tradução e sem retentativa. Agora esse erro segue a regra de retentativa de
+  `:not_established`.
+- `Request#idempotent?` depende só do método HTTP; a chave não muda o resultado.
+- Uma `idempotency_key` vazia não gera header.
+- Uma `idempotency_key` com caractere de controle (CR, LF, NUL, TAB e outros)
+  levanta `Nfe::InvalidRequestError` antes do envio.
+- As linhas de log de retentativa e de falha final trazem `phase=` nos erros de
+  rede.
+
 ## [1.1.0] - 2026-07-09
 
 > Duas correções de contrato contra a API real: o CRUD de webhooks (provado por
@@ -135,7 +187,8 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 - Última versão da série `0.x` (legada, baseada em `rest-client`). Congelada, sem manutenção.
 
-[Não lançado]: https://github.com/nfe/client-ruby/compare/v1.1.0...HEAD
+[Não lançado]: https://github.com/nfe/client-ruby/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/nfe/client-ruby/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/nfe/client-ruby/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/nfe/client-ruby/compare/v0.3.2...v1.0.0
 [0.3.2]: https://github.com/nfe/client-ruby/releases/tag/v0.3.2

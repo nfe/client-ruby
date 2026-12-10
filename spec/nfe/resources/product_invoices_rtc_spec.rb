@@ -104,7 +104,15 @@ RSpec.describe Nfe::Resources::ProductInvoicesRtc do
       resource.create(company_id: "co_1", data: rtc_payload, idempotency_key: "k-1",
                       request_options: Nfe::RequestOptions.new(api_key: "tenant"))
       expect(last_request.idempotency_key).to eq("k-1")
+      expect(last_request.headers["Idempotency-Key"]).to eq("k-1")
       expect(last_request.headers["X-NFE-APIKEY"]).to eq("tenant")
+    end
+
+    it "sends no Idempotency-Key header without a key" do
+      transport.enqueue(response(status: 201, body: { "id" => "pi_1" }.to_json))
+      resource.create(company_id: "co_1", data: rtc_payload)
+      expect(last_request.idempotency_key).to be_nil
+      expect(last_request.headers).not_to have_key("Idempotency-Key")
     end
 
     it "rejects an empty company_id before any HTTP call" do

@@ -70,10 +70,15 @@ in Nfe::Resources::ServiceInvoiceIssued => issued
 end
 ```
 
-:::tip Idempotência em retentativas
-Passe `idempotency_key:` para enviar o header `Idempotency-Key`. O SDK nunca
-refaz o POST sozinho; em um timeout, reinvoque `create` com a **mesma** chave
-para o servidor deduplicar e não emitir documento fiscal duplicado.
+:::tip Evite NFS-e duplicada
+O SDK não repete o `POST` de emissão quando ele pode ter chegado à API. Ele só
+repete quando a conexão nem abriu (`Nfe::ApiConnectionError#phase ==
+:not_established`). Depois de um timeout de leitura, um 5xx ou um 429, a nota
+pode existir: confira antes de reenviar.
+
+Envie `externalId` no payload. A API recusa um `externalId` repetido com HTTP
+400, então um reenvio indevido falha em vez de virar outra nota. O header
+`Idempotency-Key` (`idempotency_key:`) é enviado, mas a API o ignora hoje.
 :::
 
 ## Acompanhar até um estado terminal (polling)

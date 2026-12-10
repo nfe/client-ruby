@@ -2,6 +2,7 @@ module Nfe
   module Http
     class NetHttp
       KEEP_ALIVE_TIMEOUT: Integer
+      NETWORK_ERRORS: Array[singleton(Exception)]
 
       @default_open_timeout: Integer
       @default_read_timeout: Integer
@@ -15,6 +16,9 @@ module Nfe
 
       private
 
+      def call_pooled: (URI::Generic uri, Nfe::Http::Request request) -> Nfe::Http::Response
+      def call_dedicated: (URI::Generic uri, Nfe::Http::Request request) -> Nfe::Http::Response
+      def translate: (Exception error, Symbol phase) -> Exception
       def checkout: (String key, URI::Generic uri, Nfe::Http::Request request) -> untyped
       def checkin: (String key, untyped http) -> void
       def discard: (untyped http) -> void
@@ -22,7 +26,7 @@ module Nfe
       def configure_tls: (untyped http, URI::Generic uri) -> void
       def apply_timeouts: (untyped http, Nfe::Http::Request request) -> void
       def origin_key: (URI::Generic uri) -> String
-      def build_net_request: (URI::Generic uri, Nfe::Http::Request request) -> untyped
+      def build_net_request: (URI::Generic uri, Nfe::Http::Request request, ?close: bool) -> untyped
       def accept_encoding_set?: (Hash[untyped, untyped] headers) -> bool
       def request_class: (untyped method) -> untyped
       def build_response: (untyped net_response) -> Nfe::Http::Response

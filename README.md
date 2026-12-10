@@ -100,7 +100,7 @@ puts invoice.flow_status
 | `data_api_key:` | `nil` | Chave das famílias de **dados**. Fallback: `ENV["NFE_DATA_API_KEY"]`, depois `api_key`. |
 | `environment:` | `:production` | **Símbolo** `:production` \| `:development`. **Reservado para uso futuro** — hoje não altera endpoints/chaves (ver "Sandbox vs. Produção"). |
 | `timeout:` | `30` | Timeout de leitura (segundos). |
-| `max_retries:` | `3` | Orçamento de retentativas (inteiro ≥ 0). |
+| `max_retries:` | `3` | Orçamento de retentativas (inteiro ≥ 0). Um `POST` só é repetido quando a conexão não abriu (ver "Retentativas e emissão segura"). |
 | `logger:` | `nil` | Logger opcional. |
 | `user_agent_suffix:` | `nil` | Sufixo anexado ao `User-Agent` do SDK. |
 | `configuration:` | `nil` | Um `Nfe::Configuration` já montado (veja "Opções avançadas"). Quando fornecido, os argumentos acima são ignorados. |
@@ -324,15 +324,18 @@ segredos/PII).
 ```ruby
 begin
   client.service_invoices.create(company_id: "co_1", data: { ... })
-rescue Nfe::RateLimitError => e
-  sleep(e.retry_after || 5)
-  retry
 rescue Nfe::InvalidRequestError => e
   warn "Payload inválido: #{e.message} (#{e.error_code})"
+rescue Nfe::ApiConnectionError => e
+  # e.phase diz se o pedido pode ter chegado à API (ver "Retentativas e emissão segura").
+  warn "Falha de rede (#{e.phase}): #{e.message}"
 rescue Nfe::Error => e
   warn e.to_h.inspect
 end
 ```
+
+Não repita uma emissão dentro de um `rescue` sem conferir antes se a nota foi
+criada. Veja [Retentativas e emissão segura](#retentativas-e-emissão-segura).
 
 | Erro | HTTP / origem | Quando ocorre |
 |---|---|---|
@@ -343,11 +346,58 @@ end
 | `Nfe::ConflictError` | 409 | Conflito com o estado atual do recurso. |
 | `Nfe::RateLimitError` | 429 | Excesso de requisições. Expõe `#retry_after`. |
 | `Nfe::ServerError` | 5xx | Falha no servidor da API. |
-| `Nfe::ApiConnectionError` | rede | Falha de conexão (DNS, recusa, TLS, reset). |
-| `Nfe::TimeoutError` | rede | Timeout (subclasse de `ApiConnectionError`). |
+| `Nfe::ApiConnectionError` | rede | Falha de conexão (DNS, recusa, TLS, reset). Expõe `#phase`. |
+| `Nfe::TimeoutError` | rede | Timeout (subclasse de `ApiConnectionError`, com `#phase`). |
 | `Nfe::SignatureVerificationError` | webhook | Assinatura de webhook inválida (em `construct_event`). |
 | `Nfe::ConfigurationError` | local | Configuração inválida (chave faltando, `environment` inválido). |
 | `Nfe::InvoiceProcessingError` | protocolo 202 | Resposta 202 sem `Location` utilizável. |
+
+## Retentativas e emissão segura
+
+O SDK repete sozinho, até `max_retries` vezes (padrão 3), só as falhas que é
+seguro repetir:
+
+| Método | 429 | 5xx | Conexão não abriu (`:not_established`) | Talvez enviado (`:maybe_sent`) |
+|---|---|---|---|---|
+| `GET`, `HEAD`, `PUT`, `DELETE` | repete | repete | repete | repete |
+| `POST`, com ou sem `idempotency_key:` | não | não | repete | não |
+
+Um `POST` de emissão só é repetido quando a conexão nem abriu. Depois de um 429,
+de um 5xx ou de uma falha `:maybe_sent`, a API pode ter criado a nota, e o SDK
+devolve o erro para você decidir.
+
+A API **ignora o header `Idempotency-Key` hoje**: ela não deduplica emissões. O
+SDK envia a chave que você passar em `idempotency_key:`, mas repetir a chave num
+reenvio não impede uma segunda nota.
+
+Depois de um erro numa emissão:
+
+- `Nfe::ApiConnectionError` com `#phase == :not_established`: o pedido não saiu,
+  e o SDK já repetiu dentro de `max_retries`. Reenviar o mesmo payload é seguro.
+- `Nfe::ApiConnectionError` com `:maybe_sent` (inclusive `Nfe::TimeoutError`),
+  `Nfe::ServerError` ou `Nfe::RateLimitError`: a nota pode existir. Confira antes
+  de reenviar.
+
+```ruby
+begin
+  client.service_invoices.create(company_id: "co_1", data: payload)
+rescue Nfe::ApiConnectionError => e
+  if e.phase == :not_established
+    reenviar_depois(payload) # o pedido não saiu: reenviar é seguro
+  else
+    conciliar(payload)       # a nota pode existir: confira antes de reenviar
+  end
+rescue Nfe::ServerError, Nfe::RateLimitError
+  conciliar(payload)         # a API pode ter criado a nota
+end
+```
+
+Para que um reenvio indevido seja recusado, em vez de virar outra nota:
+
+- **NF-e e NFC-e**: informe série e número no payload. A API (ou a SEFAZ, com
+  cStat 539) recusa o reenvio da mesma venda.
+- **NFS-e**: envie `externalId` no payload. A API recusa um `externalId` repetido
+  com HTTP 400.
 
 ## Downloads
 

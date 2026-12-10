@@ -74,18 +74,14 @@ rescue Nfe::AuthorizationError
 rescue Nfe::InvalidRequestError => e
   # 400/422 — corrija o payload; e.message traz o detalhe do servidor.
   warn "Requisição inválida: #{e.message}"
-rescue Nfe::RateLimitError => e
-  # 429 — respeite o retry_after antes de tentar de novo.
-  sleep(e.retry_after || 5)
-  retry
-rescue Nfe::ServerError
-  # 5xx — falha do lado do servidor; reportar/retentar com backoff.
+rescue Nfe::RateLimitError, Nfe::ServerError
+  # 429/5xx — a API pode ter criado a nota. Confira antes de reenviar.
   raise
-rescue Nfe::TimeoutError
-  # Timeout de conexão/leitura.
-  raise
-rescue Nfe::ApiConnectionError
-  # Outras falhas de rede.
+rescue Nfe::ApiConnectionError => e
+  # Falha de rede, inclusive Nfe::TimeoutError. Veja e.phase:
+  # :not_established — o pedido não saiu; reenviar é seguro.
+  # :maybe_sent — a nota pode existir; confira antes de reenviar.
+  warn "Falha de rede (#{e.phase}): #{e.message}"
   raise
 rescue Nfe::Error => e
   # Rede de segurança para qualquer erro do SDK.
@@ -114,6 +110,11 @@ Por não vir de uma resposta HTTP, um `InvalidRequestError` client-side tem
 `status_code` igual a `nil` — diferente do mesmo erro vindo de um 400/422.
 :::
 
+A mesma regra vale para `idempotency_key:`. Uma chave com caractere de controle
+(CR, LF, NUL, TAB e outros) levanta `Nfe::InvalidRequestError` antes do envio.
+Uma chave `nil` ou vazia não gera o header `Idempotency-Key`. Não há limite de
+tamanho.
+
 ## `RateLimitError#retry_after`
 
 No HTTP 429, o SDK lê o header `Retry-After` (quando presente) e o expõe como um
@@ -138,15 +139,31 @@ devolver uma resposta:
 - `Nfe::TimeoutError` — timeout de conexão ou de leitura; subclasse de
   `ApiConnectionError`. A exceção original fica preservada em `cause`.
 
+Os dois expõem `#phase`, que diz se o pedido pode ter chegado à API:
+
+| `#phase` | Significado | Exemplos |
+|---|---|---|
+| `:not_established` | O pedido não saiu do cliente: a conexão nem abriu. | DNS, conexão recusada, timeout de conexão, falha no TLS, proxy que recusa o túnel |
+| `:maybe_sent` | O pedido pode ter chegado à API. | timeout de leitura, reset, resposta malformada |
+
+Um erro criado sem fase vale `:maybe_sent`, o lado seguro. O SDK repete um
+`POST` só em `:not_established`; os `GET`s são repetidos nas duas fases.
+
 ```ruby
 begin
   client.companies.list
 rescue Nfe::TimeoutError => e
-  warn "Timeout: #{e.message}; causa original: #{e.cause&.class}"
+  warn "Timeout (#{e.phase}): #{e.message}; causa original: #{e.cause&.class}"
 rescue Nfe::ApiConnectionError => e
-  warn "Falha de conexão: #{e.message}"
+  warn "Falha de conexão (#{e.phase}): #{e.message}"
 end
 ```
+
+:::warning Emissão depois de `:maybe_sent`
+Com `:maybe_sent`, a nota pode ter sido criada. A API ignora o header
+`Idempotency-Key` hoje, então reenviar a emissão pode gerar uma segunda nota.
+Confira antes de reenviar. Veja "Retentativas e emissão segura" no `README.md`.
+:::
 
 ## Próximos passos
 

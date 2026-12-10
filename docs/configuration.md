@@ -37,7 +37,7 @@ client = Nfe::Client.new(
 | `configuration` | `Nfe::Configuration`, `nil` | `nil` | Quando informado, **os demais argumentos de conveniência são ignorados**. |
 | `environment` | `Symbol` | `:production` | `:production` ou `:development`. Reservado para uso futuro (sem efeito hoje). |
 | `timeout` | `Integer` | `30` | Timeout de leitura em segundos (deve ser positivo). |
-| `max_retries` | `Integer` | `3` | Orçamento de retentativas (inteiro não negativo). |
+| `max_retries` | `Integer` | `3` | Orçamento de retentativas (inteiro não negativo). `GET`, `HEAD`, `PUT` e `DELETE` são repetidos em 429, 5xx e falha de rede. Um `POST` só é repetido quando a conexão não abriu (`Nfe::ApiConnectionError#phase == :not_established`). |
 | `logger` | objeto, `nil` | `nil` | Logger opcional (responde a `info`/`warn`/`error`). |
 | `user_agent_suffix` | `String`, `nil` | `nil` | Sufixo anexado ao `User-Agent` do SDK. |
 

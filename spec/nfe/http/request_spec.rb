@@ -72,8 +72,8 @@ RSpec.describe Nfe::Http::Request do
       expect(build(method: "POST").idempotent?).to be(false)
     end
 
-    it "is true for POST carrying an idempotency_key" do
-      expect(build(method: "POST", idempotency_key: "9f1c").idempotent?).to be(true)
+    it "is false for POST carrying an idempotency_key" do
+      expect(build(method: "POST", idempotency_key: "9f1c").idempotent?).to be(false)
     end
   end
 end

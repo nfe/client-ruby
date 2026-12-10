@@ -161,7 +161,7 @@ module Nfe
     #
     # @param payload [Hash, nil] the parsed coupon object.
     # @return [Nfe::TaxCoupon, nil] +nil+ when +payload+ is +nil+.
-    # rubocop:disable Metrics/AbcSize -- wide value-object mapping kept inline for Steep keyword-arg verification
+    # rubocop:disable-next Metrics/AbcSize -- wide value-object mapping kept inline for Steep keyword-arg verification
     def self.from_api(payload)
       return nil if payload.nil?
 
@@ -185,6 +185,5 @@ module Nfe
         payment: Payment.from_api(payload["payment"])
       )
     end
-    # rubocop:enable Metrics/AbcSize
   end
 end

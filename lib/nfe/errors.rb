@@ -85,10 +85,48 @@ module Nfe
 
   # A network-level failure (DNS, connection refused, TLS, reset). Raised
   # instead of returning a response, since no HTTP exchange completed.
-  class ApiConnectionError < Error; end
+  #
+  # {#phase} tells whether the request may have reached the server:
+  #
+  # * +:not_established+ — the request was provably never written to the
+  #   network: name resolution failure, refused or unreachable connection,
+  #   connect timeout, TLS handshake failure, or a proxy that refused the
+  #   +CONNECT+ tunnel, while a new connection was being opened. Re-sending is
+  #   safe.
+  # * +:maybe_sent+ — the request may have reached the server: write or read
+  #   timeout, connection reset, unexpected EOF, malformed response, or any
+  #   failure the transport cannot place. Before re-sending a +POST+ (such as
+  #   an invoice emission), check whether the API processed it.
+  #
+  # An error built without +phase:+ is +:maybe_sent+, the safe default: the
+  # SDK never re-sends a +POST+ on it.
+  class ApiConnectionError < Error
+    # The failure phases, in the vocabulary of the NFE.io Python SDK.
+    PHASES = %i[not_established maybe_sent].freeze
+
+    # @return [Symbol] +:not_established+ or +:maybe_sent+.
+    attr_reader :phase
+
+    # @param message [String, nil] human-readable message.
+    # @param phase [Symbol] +:not_established+ or +:maybe_sent+ (default).
+    # @raise [ArgumentError] when +phase+ is not one of {PHASES}.
+    def initialize(message = nil, phase: :maybe_sent, **)
+      raise ArgumentError, "unknown phase: #{phase.inspect}" unless PHASES.include?(phase)
+
+      super(message, **)
+      @phase = phase
+    end
+
+    # Logging-safe representation, including the failure phase.
+    #
+    # @return [Hash]
+    def to_h = super.merge(phase: phase)
+  end
 
   # A connection that timed out. A subclass of {ApiConnectionError} so a
-  # +rescue Nfe::ApiConnectionError+ also catches timeouts.
+  # +rescue Nfe::ApiConnectionError+ also catches timeouts. It carries the same
+  # {ApiConnectionError#phase}: a connect timeout is +:not_established+, a read
+  # timeout is +:maybe_sent+.
   class TimeoutError < ApiConnectionError; end
 
   # Raised when a webhook signature fails verification.
