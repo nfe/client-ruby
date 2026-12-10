@@ -143,4 +143,4 @@ Para as tarefas desta seção, use duas verificações. As duas ignoram `docs/ap
 - [x] 6.4 Rodar `docker compose run --rm ruby34 ruby samples/smoke_write.rb`, sem `SMOKE_WRITE`, contra a conta de teste do `samples/.env`. Assim só o bloco A roda, e ele não grava documento. O bloco B grava uma NF-e de teste: rode-o só com autorização do usuário.
 
   Verificar no output que a sonda de D8 passa nas três rotas (NFS-e, NF-e e NFC-e), com o mesmo 400 sem e com `Idempotency-Key`, e que os checks 401, 404 e 422 continuam passando. Uma divergência na sonda bloqueia o release.
-- [ ] 6.5 Rodar `openspec validate fix-emission-retry-safety --strict`. Depois, com o aval do usuário, abrir o PR com "Closes #20". Verificar que a validação passa e que o PR cita a issue.
+- [x] 6.5 Rodar `openspec validate fix-emission-retry-safety --strict`. Depois, com o aval do usuário, abrir o PR com "Closes #20". Verificar que a validação passa e que o PR cita a issue.
