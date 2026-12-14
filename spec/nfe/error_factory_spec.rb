@@ -193,5 +193,28 @@ RSpec.describe Nfe::ErrorFactory do
     it "maps an OpenSSL TLS error to ApiConnectionError" do
       expect(described_class.from_network_error(OpenSSL::SSL::SSLError.new("tls"))).to be_a(Nfe::ApiConnectionError)
     end
+
+    it "defaults the phase to :maybe_sent" do
+      expect(described_class.from_network_error(Errno::ECONNRESET.new).phase).to eq(:maybe_sent)
+    end
+
+    it "passes phase: through to ApiConnectionError" do
+      error = described_class.from_network_error(Errno::ECONNREFUSED.new, phase: :not_established)
+
+      expect(error.phase).to eq(:not_established)
+      expect(error.cause).to be_a(Errno::ECONNREFUSED)
+    end
+
+    it "passes phase: through to TimeoutError" do
+      error = described_class.from_network_error(Net::OpenTimeout.new, phase: :not_established)
+
+      expect(error).to be_a(Nfe::TimeoutError)
+      expect(error.phase).to eq(:not_established)
+    end
+
+    it "rejects an unknown phase" do
+      expect { described_class.from_network_error(Errno::ECONNRESET.new, phase: :sent) }
+        .to raise_error(ArgumentError, /unknown phase/)
+    end
   end
 end

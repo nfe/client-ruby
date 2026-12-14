@@ -43,7 +43,7 @@ result = client.service_invoices.create(
     cityServiceCode: "2690",
     description: "Consultoria",
     servicesAmount: 1500.0,
-    externalId: "pedido-1234",          # recomendado: a API recusa um externalId repetido (HTTP 400)
+    externalId: "pedido-1234",          # recomendado: a API não emite duas NFS-e com o mesmo externalId
     borrower: {
       type: "LegalEntity",
       name: "Cliente Ltda",

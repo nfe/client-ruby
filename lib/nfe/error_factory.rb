@@ -72,10 +72,15 @@ module Nfe
     # Normalize a network exception raised by the transport.
     #
     # @param exception [Exception]
+    # @param phase [Symbol] +:not_established+ when the request was provably
+    #   never written (the connection never opened), +:maybe_sent+ (default)
+    #   otherwise. See {Nfe::ApiConnectionError#phase}.
     # @return [Nfe::ApiConnectionError]
-    def from_network_error(exception)
+    # @raise [ArgumentError] when +phase+ is not one of
+    #   {Nfe::ApiConnectionError::PHASES}.
+    def from_network_error(exception, phase: :maybe_sent)
       klass = timeout?(exception) ? TimeoutError : ApiConnectionError
-      error = klass.new(exception.message)
+      error = klass.new(exception.message, phase: phase)
       # Preserve the original exception as cause for debugging.
       begin
         raise error, error.message, cause: exception

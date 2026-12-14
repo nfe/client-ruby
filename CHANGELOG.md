@@ -39,6 +39,8 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   timeout de conexão, TLS, proxy que recusa o túnel) e `:maybe_sent` quando ele
   pode ter chegado à API (timeout de leitura, reset, resposta malformada). Um
   erro criado sem fase vale `:maybe_sent`. `#to_h` inclui a fase.
+- `Nfe::ErrorFactory.from_network_error` aceita `phase:` (padrão `:maybe_sent`).
+  Um transporte próprio que use esse helper pode marcar `:not_established`.
 - Seção "Retentativas e emissão segura" no `README.md`.
 
 ### Alterado
@@ -46,7 +48,8 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Todo `POST` usa uma conexão própria, fora do pool, com `Connection: close`, e
   é repetido só quando essa conexão não abriu. Isso vale também para
   inutilização, cadastros, upload de certificado, cálculo de tributos e
-  manifestação: antes, um `POST` sem chave nunca era repetido.
+  manifestação: antes, um `POST` sem chave nunca era repetido. A conexão própria
+  soma a cada `POST` a latência de um handshake TCP e TLS.
 - Um proxy que recusa o túnel `CONNECT` passa a levantar
   `Nfe::ApiConnectionError` com `:not_established`, em qualquer método. Antes, a
   exceção do `net/http` (`Net::HTTPClientException` e afins) escapava sem

@@ -26,7 +26,8 @@ module Nfe
     #   was provably never written (the connection never opened), and
     #   +:maybe_sent+ otherwise. An error raised without +phase:+ is
     #   +:maybe_sent+, so {Nfe::Http::RetryingTransport} never re-sends a
-    #   +POST+ on it.
+    #   +POST+ on it. {Nfe::ErrorFactory.from_network_error} builds that
+    #   error from a raw exception and takes the same +phase:+.
     # * SHALL NOT follow HTTP 202 responses or redirects automatically; it
     #   SHALL preserve the raw status and the +Location+ header so the caller
     #   can implement the async Pending/Issued contract.

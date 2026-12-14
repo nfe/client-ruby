@@ -41,7 +41,7 @@ result = client.service_invoices_rtc.create(
   data: {
     borrower: { type: "LegalEntity", name: "Cliente Ltda", federalTaxNumber: "12345678000199" },
     servicesAmount: 100.0,
-    externalId: "pedido-1234",            # recomendado: a API recusa um externalId repetido
+    externalId: "pedido-1234",            # recomendado: a API não emite duas NFS-e com o mesmo externalId
     ibsCbs: {
       cbs: { /* ... */ },
       ibs: { /* ... */ }

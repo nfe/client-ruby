@@ -80,12 +80,15 @@ def handle_network_error(error, payload)
 end
 ```
 
-Para que um reenvio indevido seja recusado, em vez de virar outra nota:
+Para que um reenvio indevido não vire outra nota:
 
 - NF-e e NFC-e: série e número no payload. A API (ou a SEFAZ, cStat 539) recusa
   o reenvio da mesma venda.
-- NFS-e: `externalId` no payload. A API recusa um `externalId` repetido com
-  HTTP 400.
+- NFS-e: `externalId` no payload. A API não emite duas NFS-e com o mesmo
+  `externalId`. Se a primeira nota já foi gravada, o reenvio falha com HTTP 400.
+  Se ela ainda está na fila, a API aceita o reenvio (202, outro `invoice_id`), e
+  essa nota termina em `IssueFailed`, com uma `flow_message` que diz que o
+  `externalId` já existe.
 
 > **Nunca** gere `retry` de uma emissão depois de `Nfe::RateLimitError`,
 > `Nfe::ServerError` ou `:maybe_sent` sem conciliar antes.

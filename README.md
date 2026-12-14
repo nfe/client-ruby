@@ -366,6 +366,9 @@ Um `POST` de emissão só é repetido quando a conexão nem abriu. Depois de um 
 de um 5xx ou de uma falha `:maybe_sent`, a API pode ter criado a nota, e o SDK
 devolve o erro para você decidir.
 
+Cada `POST` abre uma conexão nova, fora do pool, e a fecha no fim. Por isso,
+cada emissão soma a latência de um handshake TCP e TLS.
+
 A API **ignora o header `Idempotency-Key` hoje**: ela não deduplica emissões. O
 SDK envia a chave que você passar em `idempotency_key:`, mas repetir a chave num
 reenvio não impede uma segunda nota.
@@ -392,12 +395,17 @@ rescue Nfe::ServerError, Nfe::RateLimitError
 end
 ```
 
-Para que um reenvio indevido seja recusado, em vez de virar outra nota:
+Para que um reenvio indevido não vire outra nota:
 
 - **NF-e e NFC-e**: informe série e número no payload. A API (ou a SEFAZ, com
   cStat 539) recusa o reenvio da mesma venda.
-- **NFS-e**: envie `externalId` no payload. A API recusa um `externalId` repetido
-  com HTTP 400.
+- **NFS-e**: envie `externalId` no payload. A API não emite duas NFS-e com o
+  mesmo `externalId`, mas o reenvio tem um de dois desfechos:
+  - a primeira nota já foi gravada: a API recusa o reenvio com HTTP 400
+    (`Nfe::InvalidRequestError`);
+  - a primeira nota ainda está na fila: a API aceita o reenvio (HTTP 202, com
+    outro `invoice_id`), e essa nota termina em `IssueFailed`, com uma
+    `flow_message` que diz que o `externalId` já existe.
 
 ## Downloads
 

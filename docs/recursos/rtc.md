@@ -54,8 +54,8 @@ Host `api.nfe.io` sob `/v1`, mesmo host do `client.service_invoices` clássico.
 :::note `idempotency_key:` e retentativa
 O `create` segue a regra da NFS-e clássica. O SDK só repete o `POST` quando a
 conexão nem abriu, e a API ignora o header `Idempotency-Key` hoje. Envie
-`externalId` no payload para que um reenvio indevido seja recusado. Veja
-[NFS-e](./service-invoices.md).
+`externalId` no payload: a API não emite duas NFS-e com o mesmo `externalId`.
+Veja os dois desfechos de um reenvio em [NFS-e](./service-invoices.md).
 :::
 
 ### Emitir uma NFS-e RTC

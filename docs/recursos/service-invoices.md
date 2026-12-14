@@ -76,9 +76,18 @@ repete quando a conexão nem abriu (`Nfe::ApiConnectionError#phase ==
 :not_established`). Depois de um timeout de leitura, um 5xx ou um 429, a nota
 pode existir: confira antes de reenviar.
 
-Envie `externalId` no payload. A API recusa um `externalId` repetido com HTTP
-400, então um reenvio indevido falha em vez de virar outra nota. O header
-`Idempotency-Key` (`idempotency_key:`) é enviado, mas a API o ignora hoje.
+Envie `externalId` no payload. A API não emite duas NFS-e com o mesmo
+`externalId`. Um reenvio tem um de dois desfechos:
+
+- A primeira nota já foi gravada: o reenvio falha com HTTP 400
+  (`Nfe::InvalidRequestError`).
+- A primeira nota ainda está na fila: a API aceita o reenvio (HTTP 202, com
+  outro `invoice_id`). Essa nota termina em `IssueFailed`, com uma
+  `flow_message` que diz que o `externalId` já existe, e a API envia o webhook
+  de falha dela.
+
+O header `Idempotency-Key` (`idempotency_key:`) é enviado, mas a API o ignora
+hoje.
 :::
 
 ## Acompanhar até um estado terminal (polling)
