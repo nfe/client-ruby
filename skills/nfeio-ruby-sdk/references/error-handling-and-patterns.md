@@ -90,6 +90,11 @@ Para que um reenvio indevido não vire outra nota:
   essa nota termina em `IssueFailed`, com uma `flow_message` que diz que o
   `externalId` já existe.
 
+  Uma nota com `status` `Error` não conta nessa regra. Depois dela, a API aceita
+  o mesmo `externalId` de novo, e a nova nota pode ser emitida. Por isso, uma
+  busca pelo `externalId` pode achar mais de uma nota. As notas em `Error` não
+  foram emitidas.
+
 > **Nunca** gere `retry` de uma emissão depois de `Nfe::RateLimitError`,
 > `Nfe::ServerError` ou `:maybe_sent` sem conciliar antes.
 

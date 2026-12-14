@@ -407,6 +407,11 @@ Para que um reenvio indevido não vire outra nota:
     outro `invoice_id`), e essa nota termina em `IssueFailed`, com uma
     `flow_message` que diz que o `externalId` já existe.
 
+  Uma nota com `status` `Error` não conta nessa regra. Depois dela, a API aceita
+  o mesmo `externalId` de novo, e a nova nota pode ser emitida. Por isso, uma
+  busca pelo `externalId` pode achar mais de uma nota. As notas em `Error` não
+  foram emitidas.
+
 ## Downloads
 
 A maioria dos downloads devolve a **String binária** (`ASCII-8BIT`) com os bytes

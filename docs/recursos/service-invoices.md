@@ -86,6 +86,11 @@ Envie `externalId` no payload. A API não emite duas NFS-e com o mesmo
   `flow_message` que diz que o `externalId` já existe, e a API envia o webhook
   de falha dela.
 
+Uma nota com `status` `Error` não conta nessa regra. Depois dela, a API aceita o
+mesmo `externalId` de novo, e a nova nota pode ser emitida. Por isso, uma busca
+pelo `externalId` pode achar mais de uma nota. As notas em `Error` não foram
+emitidas.
+
 O header `Idempotency-Key` (`idempotency_key:`) é enviado, mas a API o ignora
 hoje.
 :::
