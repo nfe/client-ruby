@@ -74,7 +74,7 @@ company = client.companies.create({ name: "Acme", federalTaxNumber: "12345678000
 client.companies.retrieve(company.id)                  # => Nfe::Company
 client.companies.update(company.id, { email: "fiscal@acme.com" })
 client.companies.remove(company.id)                    # => { deleted: true, id: ... }  (NÃO #delete)
-client.companies.list(page_index: 0, page_count: 100)  # page-style (0-based aqui)
+client.companies.list(page_index: 0, page_count: 50)   # page-style (0-based aqui; a API aceita 2 a 50)
 client.companies.list_all                              # auto-pagina (helper, não otimizado)
 client.companies.find_by_tax_number("12345678000199")  # client-side
 client.companies.find_by_name("acme")

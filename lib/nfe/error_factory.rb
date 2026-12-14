@@ -113,11 +113,16 @@ module Nfe
       nil
     end
 
+    # The message of a parsed error body: one of {MESSAGE_KEYS} (or +errors+)
+    # of a JSON object, or the body itself when it is a JSON string, as in
+    # +"pageCount must be between 1 and 50"+.
+    #
     # @api private
     def extract_message(parsed)
-      return nil unless parsed.is_a?(Hash)
-
-      raw = message_from_keys(parsed) || message_from_errors(parsed["errors"])
+      raw = case parsed
+            when String then parsed
+            when Hash then message_from_keys(parsed) || message_from_errors(parsed["errors"])
+            end
       sanitize_message(raw)
     end
 

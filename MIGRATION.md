@@ -270,7 +270,7 @@ Opções de `list`: `page_index`, `page_count`, `issued_begin`, `issued_end`,
 | `0.x` | `1.0` |
 |---|---|
 | `Nfe::Company.create(params)` | `client.companies.create(data)` |
-| `Nfe::Company.list_all(params)` | `client.companies.list(page_index: 0, page_count: 100)` |
+| `Nfe::Company.list_all(params)` | `client.companies.list(page_index: 0, page_count: 50)` |
 | — | `client.companies.list_all` / `client.companies.list_each` (auto-paginação) |
 | `Nfe::Company.retrieve(id)` | `client.companies.retrieve(company_id)` |
 | `Nfe::Company.update(...)` | `client.companies.update(company_id, data)` |

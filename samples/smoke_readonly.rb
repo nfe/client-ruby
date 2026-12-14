@@ -51,6 +51,16 @@ check("companies.list  [:main, DTO Company]") do
   "data=#{count($nfe.companies.list(page_count: 5))}"
 end
 
+check("companies.list sem argumentos  [padrão pageCount=50]") do
+  r = $nfe.companies.list
+  "data=#{r.data.size}  page_count=#{r.page&.page_count}"
+end
+
+check("companies.list_each  [páginas de 50]") do
+  # 51 itens obrigam a buscar a 2ª página quando a conta tem mais de 50 empresas.
+  "lidas=#{$nfe.companies.list_each.first(51).size}"
+end
+
 cnpj = ENV["NFE_TEST_CNPJ"].to_s.strip
 cnpj = "00000000000191" if cnpj.empty? # Banco do Brasil (público)
 check("legal_entity_lookup.get_basic_info('#{cnpj}')  [DTO LegalEntity: status_on/size]") do

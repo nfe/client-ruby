@@ -7,6 +7,34 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+> Corrige a paginação de empresas da issue
+> [nfe/client-ruby#21](https://github.com/nfe/client-ruby/issues/21): o SDK
+> pedia 100 empresas por página, mas a API só aceita `pageCount` de 2 a 50.
+
+### Corrigido
+
+- **Paginação de `companies`**: `list` usava `page_count: 100` como padrão, e
+  `list_each` pedia páginas de 100. Acima de 50, a API responde HTTP 400. Por
+  isso, estes métodos falhavam no primeiro pedido: `list` sem `page_count`,
+  `list_each`, `list_all`, `find_by_tax_number`, `find_by_name`,
+  `get_companies_with_certificates` e `get_companies_with_expiring_certificates`.
+  Agora o padrão e o tamanho de página são 50
+  (`Nfe::Resources::Companies::PAGE_SIZE`). Um `page_count` explícito continua
+  indo como o chamador passou, sem validação no cliente.
+- **Motivo do erro**: quando o corpo do erro é uma string JSON, como
+  `"pageCount must be between 1 and 50"`, essa string vira a mensagem do erro.
+  Antes, o chamador via só "API request failed with HTTP 400". A string passa
+  pela mesma limpeza da mensagem lida de um objeto: limite de tamanho e remoção
+  de caracteres de controle. Isso também mostra o motivo de outros erros, como
+  o HTTP 400 de um `externalId` repetido na NFS-e.
+
+### Alterado
+
+- O guia de empresas, o `MIGRATION.md` e a skill usam `page_count: 50` nos
+  exemplos, e o guia explica a faixa aceita.
+- O smoke de leitura passa a chamar `companies.list` sem argumentos e
+  `companies.list_each`. O smoke de escrita volta a usar `companies.list_each`.
+
 ## [1.2.0] - 2026-12-14
 
 > Corrige o risco de nota em duplicidade da issue

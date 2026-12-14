@@ -87,6 +87,14 @@ RSpec.describe Nfe::ErrorFactory do
       expect(described_class.from_response(response(400, body: '{"code":42}')).error_code).to eq("42")
     end
 
+    it "uses a JSON string body as the message" do
+      error = described_class.from_response(response(400, body: '"pageCount must be between 1 and 50"'))
+
+      expect(error).to be_a(Nfe::InvalidRequestError)
+      expect(error.message).to eq("pageCount must be between 1 and 50")
+      expect(error.error_code).to be_nil
+    end
+
     it "uses a default message when the body has none" do
       expect(described_class.from_response(response(503)).message).to eq("API request failed with HTTP 503")
     end
@@ -156,6 +164,23 @@ RSpec.describe Nfe::ErrorFactory do
       error = described_class.from_response(response(400, body: { message: raw }.to_json))
 
       expect(error.message).to eq("API request failed with HTTP 400")
+    end
+
+    it "caps and scrubs a JSON string body like an object message" do
+      long = described_class.from_response(response(400, body: ("a" * 1000).to_json))
+      scrubbed = described_class.from_response(response(400, body: "line1\e[31mred\u0000end".to_json))
+
+      expect(long.message.length).to eq(described_class::MAX_MESSAGE_LENGTH + 3)
+      expect(long.message).to end_with("...")
+      expect(scrubbed.message).not_to match(/[\x00-\x1f\x7f]/)
+      expect(scrubbed.message).to include("line1").and include("end")
+    end
+
+    it "uses the default message for an empty or blank JSON string body" do
+      expect(described_class.from_response(response(400, body: '""')).message)
+        .to eq("API request failed with HTTP 400")
+      expect(described_class.from_response(response(400, body: '"  \u0000 "')).message)
+        .to eq("API request failed with HTTP 400")
     end
   end
 
