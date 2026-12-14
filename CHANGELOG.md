@@ -7,6 +7,8 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.2.1] - 2026-12-14
+
 > Corrige a paginação de empresas da issue
 > [nfe/client-ruby#21](https://github.com/nfe/client-ruby/issues/21): o SDK
 > pedia 100 empresas por página, mas a API só aceita `pageCount` de 2 a 50.
@@ -218,7 +220,8 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 - Última versão da série `0.x` (legada, baseada em `rest-client`). Congelada, sem manutenção.
 
-[Não lançado]: https://github.com/nfe/client-ruby/compare/v1.2.0...HEAD
+[Não lançado]: https://github.com/nfe/client-ruby/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/nfe/client-ruby/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/nfe/client-ruby/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/nfe/client-ruby/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/nfe/client-ruby/compare/v0.3.2...v1.0.0
