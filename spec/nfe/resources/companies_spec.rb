@@ -35,6 +35,17 @@ RSpec.describe Nfe::Resources::Companies do
     transport.requests.last
   end
 
+  # Enqueue one 200 page per slice of +ids+ (API pages are 1-based).
+  def enqueue_pages(ids, per_page: 50)
+    ids.each_slice(per_page).with_index(1) do |slice, page|
+      transport.enqueue(json(body: { "companies" => slice.map { |id| { "id" => id } }, "page" => page }.to_json))
+    end
+  end
+
+  def list_request_urls
+    transport.requests.map(&:url).grep(%r{/companies\?})
+  end
+
   describe "#create" do
     before { transport.enqueue(json(body: { "companies" => { "id" => "abc", "name" => "Acme" } }.to_json)) }
 
@@ -82,19 +93,57 @@ RSpec.describe Nfe::Resources::Companies do
       # page_index 0 (0-based) é enviado como pageIndex=1 (1-based, exigido pela API)
       expect(last_request.url).to include("pageIndex=1").and include("pageCount=20")
     end
+
+    it "defaults to pages of 50, the largest pageCount the API accepts" do
+      result = companies.list
+
+      expect(described_class::PAGE_SIZE).to eq(50)
+      expect(last_request.url).to include("pageIndex=1").and include("pageCount=50")
+      expect(result.page.page_count).to eq(50)
+    end
+  end
+
+  describe "#list with an out-of-range page_count" do
+    it "sends the value as given and raises with the API's reason" do
+      transport.enqueue(json(status: 400, body: '"pageCount must be between 1 and 50"'))
+
+      expect { companies.list(page_count: 51) }
+        .to raise_error(Nfe::InvalidRequestError, "pageCount must be between 1 and 50")
+      expect(last_request.url).to include("pageCount=51")
+      expect(transport.requests.length).to eq(1)
+    end
   end
 
   describe "#list_all" do
-    it "auto-paginates until a short page is returned" do
-      full = (1..100).map { |i| { "id" => "c#{i}" } }
-      transport.enqueue(json(body: { "companies" => full, "page" => 1 }.to_json))
-      transport.enqueue(json(body: { "companies" => [{ "id" => "tail" }], "page" => 2 }.to_json))
+    it "pages with pageCount=50 and stops at the short page" do
+      ids = (1..120).map { |i| "c#{i}" }
+      enqueue_pages(ids)
 
       all = companies.list_all
 
-      expect(all.length).to eq(101)
-      expect(all.last.id).to eq("tail")
-      expect(transport.requests.length).to eq(2)
+      expect(all.map(&:id)).to eq(ids)
+      expect(transport.requests.length).to eq(3)
+      expect(list_request_urls).to all(include("pageCount=50"))
+      expect(list_request_urls.map { |url| url[/pageIndex=(\d+)/, 1] }).to eq(%w[1 2 3])
+    end
+  end
+
+  describe "helpers built on list_each" do
+    [
+      [:find_by_tax_number, "12345678000199"],
+      [:find_by_name, "nobody"],
+      [:get_companies_with_certificates],
+      [:get_companies_with_expiring_certificates]
+    ].each do |helper, *args|
+      it "#{helper} never sends pageCount above 50" do
+        enqueue_pages((1..51).map { |i| "c#{i}" })
+        transport.enqueue(json(body: "{}")) # certificate status, for the helpers that ask
+
+        companies.public_send(helper, *args)
+
+        expect(list_request_urls.length).to eq(2)
+        expect(list_request_urls).to all(include("pageCount=50"))
+      end
     end
   end
 

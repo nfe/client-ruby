@@ -21,6 +21,11 @@ module Nfe
     class Companies < AbstractResource
       ENVELOPE = "companies"
 
+      # Page size of {#list} (default) and {#list_each}. +GET /v1/companies+
+      # accepts +pageCount+ from 2 to 50 and answers HTTP 400 outside that
+      # range.
+      PAGE_SIZE = 50
+
       protected
 
       def api_family
@@ -45,9 +50,11 @@ module Nfe
       # 1-based +page+ in the response is converted back to 0-based.
       #
       # @param page_index [Integer] 0-based page index.
-      # @param page_count [Integer] page size.
+      # @param page_count [Integer] page size. The API accepts 2 to 50 and
+      #   answers HTTP 400 ({Nfe::InvalidRequestError}) outside that range. The
+      #   SDK sends the value as given, without validating it.
       # @return [Nfe::ListResponse]
-      def list(page_index: 0, page_count: 100)
+      def list(page_index: 0, page_count: PAGE_SIZE)
         response = get("/companies", query: { pageIndex: page_index + 1, pageCount: page_count })
         payload = parse_json(response.body) || {}
         items = (unwrap(payload, ENVELOPE) || []).map { |item| hydrate(Nfe::Company, item) }
@@ -58,26 +65,27 @@ module Nfe
         )
       end
 
-      # Fetch every company by auto-paginating with +page_count: 100+ until a
-      # short page is returned. Convenience helper; not optimized for large
-      # accounts.
+      # Fetch every company by auto-paginating with pages of {PAGE_SIZE} (50)
+      # until a short page is returned. Convenience helper; not optimized for
+      # large accounts.
       #
       # @return [Array<Nfe::Company>]
       def list_all
         list_each.to_a
       end
 
-      # Stream companies lazily, one per +yield+, fetching pages on demand.
-      # Convenience helper; not optimized for large accounts.
+      # Stream companies lazily, one per +yield+, fetching pages of
+      # {PAGE_SIZE} (50) on demand. Convenience helper; not optimized for large
+      # accounts.
       #
       # @return [Enumerator<Nfe::Company>]
       def list_each
         Enumerator.new do |yielder|
           page_index = 0
           loop do
-            page = list(page_index: page_index, page_count: 100)
+            page = list(page_index: page_index, page_count: PAGE_SIZE)
             page.data.each { |company| yielder << company }
-            break if page.data.length < 100
+            break if page.data.length < PAGE_SIZE
 
             page_index += 1
           end

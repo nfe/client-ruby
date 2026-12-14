@@ -134,18 +134,8 @@ def header_probe(label, family, path)
   end
 end
 
-# Páginas de 50: a API recusa pageCount acima de 50 com HTTP 400, e o
-# companies.list_each do SDK usa 100.
 def first_development_company
-  page_index = 0
-  loop do
-    page = $nfe.companies.list(page_index: page_index, page_count: 50)
-    found = page.data.find { |c| c.environment == "Development" }
-    return found.id if found
-    return nil if page.data.size < 50
-
-    page_index += 1
-  end
+  $nfe.companies.list_each.find { |c| c.environment == "Development" }&.id
 end
 
 puts "Smoke test de ESCRITA — sandbox — nfe-io #{Nfe::VERSION}"

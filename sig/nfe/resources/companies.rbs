@@ -2,6 +2,7 @@ module Nfe
   module Resources
     class Companies < AbstractResource
       ENVELOPE: String
+      PAGE_SIZE: Integer
 
       def api_family: () -> Symbol
 

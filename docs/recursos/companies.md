@@ -22,7 +22,7 @@ conflito de semântica com `delete` e mantém paridade com os SDKs Node e PHP.
 
 ```ruby
 companies.create(data)                                  # => Nfe::Company
-companies.list(page_index: 0, page_count: 100)          # => Nfe::ListResponse
+companies.list(page_index: 0, page_count: 50)           # => Nfe::ListResponse
 companies.list_all                                      # => Array<Nfe::Company>
 companies.list_each                                     # => Enumerator<Nfe::Company>
 companies.retrieve(company_id)                          # => Nfe::Company
@@ -81,6 +81,12 @@ client.companies.list_each.each { |c| puts c.id }
 client.companies.find_by_tax_number("12.345.678/0001-99")
 client.companies.find_by_name("acme")
 ```
+
+:::note Tamanho da página
+A API aceita `page_count` de 2 a 50. O padrão de `list` é 50, e `list_all` e
+`list_each` pedem páginas de 50. Fora dessa faixa, a API responde HTTP 400, e o
+SDK levanta `Nfe::InvalidRequestError` com o motivo que a API manda.
+:::
 
 :::warning Helpers de busca não são otimizados
 `find_by_tax_number`, `find_by_name`, `list_all`, `get_companies_with_certificates`
