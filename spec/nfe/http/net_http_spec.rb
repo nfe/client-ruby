@@ -59,6 +59,86 @@ class CannedHttpServer
   end
 end
 
+# Minimal HTTP/1.1 server that keeps connections alive (it never answers
+# "Connection: close"). It counts accepted connections, records each raw
+# request, and reports when a client closes its end of a connection (EOF).
+class KeepAliveHttpServer
+  attr_reader :port
+
+  def initialize
+    @server = TCPServer.new("127.0.0.1", 0)
+    @port = @server.addr[1]
+    @connections = Queue.new
+    @requests = Queue.new
+    @eofs = Queue.new
+    @threads = []
+    @acceptor = Thread.new { accept_loop }
+  end
+
+  def base_url
+    "http://127.0.0.1:#{@port}"
+  end
+
+  def connection_count
+    @connections.size
+  end
+
+  def requests
+    Array.new(@requests.size) { @requests.pop }
+  end
+
+  # Waits up to +timeout+ seconds for each of +count+ client-side closes and
+  # returns how many arrived.
+  def wait_for_eofs(count, timeout: 2)
+    Array.new(count) { @eofs.pop(timeout: timeout) }.compact.size
+  end
+
+  def shutdown
+    @acceptor.kill
+    @threads.each(&:kill)
+    @server.close
+  rescue IOError
+    nil
+  end
+
+  private
+
+  def accept_loop
+    loop do
+      socket = @server.accept
+      @connections << socket
+      @threads << Thread.new(socket) { |client| serve(client) }
+    end
+  rescue IOError
+    nil
+  end
+
+  def serve(client)
+    while (raw = read_request(client))
+      @requests << raw
+      client.write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+    end
+    @eofs << :eof
+  rescue IOError, SystemCallError
+    nil
+  ensure
+    client.close
+  end
+
+  def read_request(client)
+    request_line = client.gets
+    return nil if request_line.nil?
+
+    headers = +""
+    while (line = client.gets) && line != "\r\n"
+      headers << line
+    end
+    length = headers[/^content-length:\s*(\d+)/i, 1].to_i
+    client.read(length) if length.positive?
+    request_line + headers
+  end
+end
+
 RSpec.describe Nfe::Http::NetHttp do
   subject(:transport) { described_class.new }
 
@@ -106,6 +186,18 @@ RSpec.describe Nfe::Http::NetHttp do
     raw = server.last_request
     expect(raw).to include("POST /v1/ping")
     expect(raw.downcase).to include("x-nfe-apikey: k123")
+  ensure
+    server.shutdown
+  end
+
+  it "sends only the request headers, never the idempotency_key member" do
+    server = CannedHttpServer.new(response: http_response(status_line: "201 Created"))
+    transport.call(Nfe::Http::Request.new(method: "POST", base_url: server.base_url, path: "/v1/x",
+                                          body: "{}", idempotency_key: "member-only"))
+
+    raw = server.last_request.downcase
+    expect(raw).not_to include("idempotency-key")
+    expect(raw).not_to include("member-only")
   ensure
     server.shutdown
   end
@@ -165,7 +257,8 @@ RSpec.describe Nfe::Http::NetHttp do
       method: "GET", base_url: server.base_url, path: "/slow", read_timeout: 0.2
     )
 
-    expect { transport.call(request) }.to raise_error(Nfe::TimeoutError)
+    expect { transport.call(request) }
+      .to raise_error(Nfe::TimeoutError) { |error| expect(error.phase).to eq(:maybe_sent) }
   ensure
     server.shutdown
   end
@@ -176,7 +269,95 @@ RSpec.describe Nfe::Http::NetHttp do
     closed.close
     request = Nfe::Http::Request.new(method: "GET", base_url: "http://127.0.0.1:#{port}", path: "/")
 
-    expect { transport.call(request) }.to raise_error(Nfe::ApiConnectionError)
+    expect { transport.call(request) }
+      .to raise_error(Nfe::ApiConnectionError) { |error| expect(error.phase).to eq(:not_established) }
+  end
+
+  describe "failure phase of a POST" do
+    def post_to(base_url, read_timeout: nil)
+      Nfe::Http::Request.new(method: "POST", base_url: base_url, path: "/v1/companies/c1/serviceinvoices",
+                             body: "{}", read_timeout: read_timeout)
+    end
+
+    # Makes the next Net::HTTP.new return a real, never-started connection whose
+    # #start raises +error+ (a connect timeout, or a proxy refusing CONNECT).
+    def stub_start_failure(error)
+      http = Net::HTTP.new("127.0.0.1", 1)
+      allow(http).to receive(:start).and_raise(error)
+      allow(Net::HTTP).to receive(:new).and_return(http)
+    end
+
+    it "is :not_established when nothing listens on the port, keeping the cause" do
+      closed = TCPServer.new("127.0.0.1", 0)
+      port = closed.addr[1]
+      closed.close
+
+      expect { transport.call(post_to("http://127.0.0.1:#{port}")) }
+        .to raise_error(Nfe::ApiConnectionError) { |error|
+          expect(error).not_to be_a(Nfe::TimeoutError)
+          expect(error.phase).to eq(:not_established)
+          expect(error.cause).to be_a(SystemCallError)
+        }
+    end
+
+    it "is :maybe_sent when the server reads the POST and does not answer in time" do
+      server = CannedHttpServer.new(response: http_response(status_line: "201 Created"), delay: 1)
+
+      expect { transport.call(post_to(server.base_url, read_timeout: 0.2)) }
+        .to raise_error(Nfe::TimeoutError) { |error| expect(error.phase).to eq(:maybe_sent) }
+      expect(server.last_request).to start_with("POST /v1/companies/c1/serviceinvoices")
+    ensure
+      server.shutdown
+    end
+
+    it "is :not_established on a connect timeout, as a TimeoutError" do
+      stub_start_failure(Net::OpenTimeout.new("execution expired"))
+
+      expect { transport.call(post_to("http://127.0.0.1:1")) }
+        .to raise_error(Nfe::TimeoutError) { |error|
+          expect(error.phase).to eq(:not_established)
+          expect(error.cause).to be_a(Net::OpenTimeout)
+        }
+    end
+
+    it "is :not_established when the proxy refuses the CONNECT tunnel" do
+      stub_start_failure(Net::HTTPClientException.new('407 "Proxy Authentication Required"', nil))
+
+      expect { transport.call(post_to("http://127.0.0.1:1")) }
+        .to raise_error(Nfe::ApiConnectionError) { |error|
+          expect(error.phase).to eq(:not_established)
+          expect(error.cause).to be_a(Net::HTTPClientException)
+        }
+    end
+  end
+
+  describe "connection use by method" do
+    let(:server) { KeepAliveHttpServer.new }
+
+    after { server.shutdown }
+
+    it "reuses one pooled connection for two GETs" do
+      2.times { transport.call(request_for(server)) }
+
+      expect(server.connection_count).to eq(1)
+    end
+
+    it "opens a connection of its own for each POST and closes it after the response" do
+      transport.call(request_for(server))
+      2.times { transport.call(request_for(server, method: "POST", body: "{}")) }
+
+      expect(server.connection_count).to eq(3)
+      posts = server.requests.select { |raw| raw.start_with?("POST") }
+      expect(posts.size).to eq(2)
+      expect(posts).to all(match(/^connection: close\r$/i))
+      expect(server.wait_for_eofs(2)).to eq(2)
+    end
+
+    it "never returns a POST connection to the pool" do
+      transport.call(request_for(server, method: "POST", body: "{}"))
+
+      expect(transport.instance_variable_get(:@pool)).to be_empty
+    end
   end
 
   it "reuses a single pooled connection for the same origin" do

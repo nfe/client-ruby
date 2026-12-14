@@ -97,6 +97,42 @@ RSpec.describe Nfe::Error do
     end
   end
 
+  describe Nfe::ApiConnectionError do
+    it "defaults the phase to :maybe_sent, the safe side" do
+      expect(described_class.new("boom").phase).to eq(:maybe_sent)
+    end
+
+    it "carries an explicit phase alongside the base attributes" do
+      error = described_class.new("refused", phase: :not_established, request_id: "req_7")
+
+      expect(error.phase).to eq(:not_established)
+      expect(error.message).to eq("refused")
+      expect(error.request_id).to eq("req_7")
+    end
+
+    it "rejects an unknown phase with ArgumentError" do
+      expect { described_class.new("boom", phase: :sent) }.to raise_error(ArgumentError, /unknown phase/)
+    end
+
+    it "lists exactly the two phases" do
+      expect(described_class::PHASES).to eq(%i[not_established maybe_sent])
+    end
+
+    it "includes the phase in the logging-safe to_h" do
+      expect(described_class.new("boom", phase: :not_established).to_h).to include(
+        type: "Nfe::ApiConnectionError",
+        message: "boom",
+        phase: :not_established
+      )
+    end
+
+    it "is inherited by Nfe::TimeoutError" do
+      expect(Nfe::TimeoutError.new("slow").phase).to eq(:maybe_sent)
+      expect(Nfe::TimeoutError.new("slow", phase: :not_established).phase).to eq(:not_established)
+      expect(Nfe::TimeoutError.new("slow").to_h).to include(type: "Nfe::TimeoutError", phase: :maybe_sent)
+    end
+  end
+
   describe Nfe::ConfigurationError do
     it "is a kind of Nfe::Error" do
       expect(described_class.new("api_key ausente")).to be_a(Nfe::Error)

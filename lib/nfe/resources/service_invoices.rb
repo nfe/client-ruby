@@ -60,6 +60,9 @@ module Nfe
       # @param company_id [String]
       # @param data [Hash] invoice payload (camelCase keys per the API).
       # @param idempotency_key [String, nil] sent as the +Idempotency-Key+ header.
+      #   The NFE.io API ignores it today. The SDK never re-sends a POST that may
+      #   have reached the API, with or without a key; see
+      #   {Nfe::ApiConnectionError#phase}.
       # @param request_options [Nfe::RequestOptions, nil] per-call overrides.
       # @return [ServiceInvoicePending, ServiceInvoiceIssued]
       # @raise [Nfe::InvoiceProcessingError] on a 202 with no/unparsable Location.

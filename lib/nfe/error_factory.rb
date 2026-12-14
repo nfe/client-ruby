@@ -28,6 +28,9 @@ module Nfe
     # ASCII control characters (C0 range plus DEL) scrubbed from messages.
     CONTROL_CHARS = /[\x00-\x1f\x7f]/
 
+    # Response headers searched (in order) for the server's request id.
+    REQUEST_ID_HEADERS = %w[x-request-id x-correlation-id].freeze
+
     module_function
 
     # Build the appropriate {Nfe::Error} subclass for an HTTP response.
@@ -40,11 +43,10 @@ module Nfe
 
       message = extract_message(parsed) || "API request failed with HTTP #{status}"
       error_code = extract_error_code(parsed)
-      request_id = response.header("x-request-id") || response.header("x-correlation-id")
 
       kwargs = {
         status_code: status,
-        request_id: request_id,
+        request_id: request_id(response),
         error_code: error_code,
         response_body: response.body,
         response_headers: response.headers
@@ -58,13 +60,27 @@ module Nfe
       end
     end
 
+    # The server-supplied request/correlation id of +response+, read from
+    # {REQUEST_ID_HEADERS}. Shared with the transport's final-failure log line.
+    #
+    # @param response [Nfe::Http::Response]
+    # @return [String, nil]
+    def request_id(response)
+      REQUEST_ID_HEADERS.filter_map { |name| response.header(name) }.first
+    end
+
     # Normalize a network exception raised by the transport.
     #
     # @param exception [Exception]
+    # @param phase [Symbol] +:not_established+ when the request was provably
+    #   never written (the connection never opened), +:maybe_sent+ (default)
+    #   otherwise. See {Nfe::ApiConnectionError#phase}.
     # @return [Nfe::ApiConnectionError]
-    def from_network_error(exception)
+    # @raise [ArgumentError] when +phase+ is not one of
+    #   {Nfe::ApiConnectionError::PHASES}.
+    def from_network_error(exception, phase: :maybe_sent)
       klass = timeout?(exception) ? TimeoutError : ApiConnectionError
-      error = klass.new(exception.message)
+      error = klass.new(exception.message, phase: phase)
       # Preserve the original exception as cause for debugging.
       begin
         raise error, error.message, cause: exception

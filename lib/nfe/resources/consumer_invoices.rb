@@ -35,11 +35,15 @@ module Nfe
     # {#create} and {#create_with_state_tax} return a discriminated result:
     # {Nfe::Resources::ConsumerInvoicePending} on HTTP 202 (async) or
     # {Nfe::Resources::ConsumerInvoiceIssued} on HTTP 201/200 (sync). Both accept
-    # an optional +idempotency_key:+ (sent as the +Idempotency-Key+ header; the
-    # SDK never auto-retries, so re-invoking with the SAME key after a timeout
-    # lets the server deduplicate) and +request_options:+ (per-call
-    # multi-tenant overrides). +create_and_wait+/+create_batch+ are deferred:
-    # poll manually with +result.pending?+ + {Nfe::FlowStatus.terminal?}.
+    # an optional +idempotency_key:+ (sent as the +Idempotency-Key+ header, which
+    # the API ignores today: it does not deduplicate emissions) and
+    # +request_options:+ (per-call multi-tenant overrides). The SDK never
+    # re-sends the POST once it may have reached the API; after an error, check
+    # {Nfe::ApiConnectionError#phase} before any re-send. With the series and
+    # number in the payload, the API or SEFAZ (cStat 539) rejects a duplicate
+    # re-send of the same sale, so it ends as a rejected invoice, not a second
+    # authorized one. +create_and_wait+/+create_batch+ are deferred: poll
+    # manually with +result.pending?+ + {Nfe::FlowStatus.terminal?}.
     #
     # @example Emit an NFC-e and handle the discriminated result
     #   result = client.consumer_invoices.create(company_id: id, data: payload)
@@ -70,7 +74,10 @@ module Nfe
       #
       # @param company_id [String]
       # @param data [Hash] NFC-e payload (camelCase keys per the API).
-      # @param idempotency_key [String, nil] sent as +Idempotency-Key+.
+      # @param idempotency_key [String, nil] sent as the +Idempotency-Key+ header.
+      #   The NFE.io API ignores it today. The SDK never re-sends a POST that may
+      #   have reached the API, with or without a key; see
+      #   {Nfe::ApiConnectionError#phase}.
       # @param request_options [Nfe::RequestOptions, nil] per-call overrides.
       # @return [ConsumerInvoicePending, ConsumerInvoiceIssued]
       def create(company_id:, data:, idempotency_key: nil, request_options: nil)
@@ -87,7 +94,8 @@ module Nfe
       # @param company_id [String]
       # @param state_tax_id [String]
       # @param data [Hash]
-      # @param idempotency_key [String, nil]
+      # @param idempotency_key [String, nil] sent as the +Idempotency-Key+
+      #   header; same rules as {#create}.
       # @param request_options [Nfe::RequestOptions, nil]
       # @return [ConsumerInvoicePending, ConsumerInvoiceIssued]
       def create_with_state_tax(company_id:, state_tax_id:, data:, idempotency_key: nil, request_options: nil)

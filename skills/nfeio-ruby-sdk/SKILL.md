@@ -173,8 +173,8 @@ e um `#to_h` seguro para log (sem body/headers).
 | `Nfe::ConflictError` | 409 | conflito de estado |
 | `Nfe::RateLimitError` | 429 | tem `#retry_after` |
 | `Nfe::ServerError` | 5xx | falha no servidor |
-| `Nfe::ApiConnectionError` | — | falha de rede (DNS/conexão/TLS) |
-| `Nfe::TimeoutError` | — | subclasse de `ApiConnectionError` |
+| `Nfe::ApiConnectionError` | — | falha de rede (DNS/conexão/TLS); expõe `#phase` |
+| `Nfe::TimeoutError` | — | subclasse de `ApiConnectionError` (com `#phase`) |
 | `Nfe::SignatureVerificationError` | — | assinatura de webhook inválida |
 | `Nfe::ConfigurationError` | — | mal-configurado (antes de qualquer HTTP) |
 | `Nfe::InvoiceProcessingError` | — | 202 sem `Location` utilizável |
@@ -185,14 +185,20 @@ e um `#to_h` seguro para log (sem body/headers).
 ```ruby
 begin
   client.service_invoices.create(company_id: id, data: payload)
-rescue Nfe::RateLimitError => e
-  sleep(e.retry_after || 5); retry
 rescue Nfe::InvalidRequestError => e
   logger.warn(e.to_h)        # seguro para log
-rescue Nfe::Error => e       # rede a partir das classes específicas
+rescue Nfe::ApiConnectionError => e
+  # :not_established → o pedido não saiu; reenviar é seguro.
+  # :maybe_sent → a nota pode existir; conciliar antes de reenviar.
+  raise
+rescue Nfe::Error => e       # 429/5xx numa emissão: a nota pode existir
   raise
 end
 ```
+
+> **Nunca** gere código que reenvia uma emissão (`create`) depois de
+> `Nfe::RateLimitError`, `Nfe::ServerError` ou `:maybe_sent` sem conciliar antes.
+> A API ignora `Idempotency-Key` hoje e não deduplica.
 
 ## Paginação
 
@@ -275,9 +281,12 @@ end
 - **Chaves de acesso = 44 dígitos**; separadores são removidos automaticamente.
 - **Carta de correção (CC-e)**: `reason` deve ter **15..1000 caracteres** (validado
   client-side antes do HTTP). CC-e existe só para NF-e/CT-e — NFC-e não tem.
-- `idempotency_key:` nas emissões vira header `Idempotency-Key`. O SDK **não**
-  re-tenta emissões automaticamente; reenviar com a MESMA chave após timeout deixa
-  o servidor deduplicar.
+- `idempotency_key:` nas emissões vira header `Idempotency-Key`, mas a API
+  **ignora** esse header hoje: ela não deduplica emissões. O SDK só repete um
+  `POST` quando a conexão nem abriu (`Nfe::ApiConnectionError#phase ==
+  :not_established`); em 429, 5xx e timeout de leitura, ele levanta o erro. Para
+  evitar nota duplicada: NF-e/NFC-e com série e número no payload; NFS-e com
+  `externalId`.
 - `request_options: Nfe::RequestOptions.new(api_key:, base_url:, timeout:)` faz
   override por chamada (multi-tenant) sem mutar o `Client`.
 

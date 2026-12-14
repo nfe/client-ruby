@@ -75,7 +75,9 @@ module Nfe
     #   convenience keyword arguments are ignored.
     # @param environment [Symbol] :production (default) or :development.
     # @param timeout [Integer] read timeout in seconds.
-    # @param max_retries [Integer] retries after the initial attempt.
+    # @param max_retries [Integer] retries after the initial attempt. GET, HEAD,
+    #   PUT and DELETE are retried on 429, 5xx and network errors; a POST only
+    #   when its connection never opened (see {Nfe::Http::RetryingTransport}).
     # @param logger [#info, #warn, #error, nil]
     # @param user_agent_suffix [String, nil]
     def initialize(api_key: nil, data_api_key: nil, configuration: nil,
@@ -121,6 +123,10 @@ module Nfe
     # and key plus the standard authorization and User-Agent headers. This is
     # the low-level escape hatch shared by every resource.
     #
+    # A non-empty +idempotency_key+ is sent as the +Idempotency-Key+ header. A
+    # key with a control character raises {Nfe::InvalidRequestError} before any
+    # HTTP request. The key does not change the retry rule.
+    #
     # When +request_options+ is supplied, its non-nil +api_key+, +base_url+, and
     # +timeout+ override the family-resolved values for this single call (enabling
     # multi-tenant per-call keys); nil fields fall back to family resolution.
@@ -147,7 +153,7 @@ module Nfe
 
     # Compose the {Nfe::Http::Request}, resolving host/key/timeout from the
     # family (with per-call +request_options+ overrides) and applying the
-    # standard headers.
+    # standard headers, then the caller's, then the +Idempotency-Key+.
     def build_request(method, family:, path:, query:, body:, headers:,
                       idempotency_key:, request_options:)
       base_url = request_options&.base_url || configuration.base_url_for(family)
@@ -157,13 +163,28 @@ module Nfe
         method: method.to_s.upcase,
         base_url: base_url,
         path: path,
-        headers: default_headers(api_key).merge(headers),
+        headers: default_headers(api_key).merge(headers).merge(idempotency_header(idempotency_key)),
         query: query,
         body: body,
         open_timeout: configuration.open_timeout,
         read_timeout: request_options&.timeout || configuration.timeout,
         idempotency_key: idempotency_key
       )
+    end
+
+    # The +Idempotency-Key+ header for +key+. A nil or empty key adds no
+    # header. A key with a control character (CR, LF, NUL, TAB, ...) raises
+    # {Nfe::InvalidRequestError} here, before any HTTP request. The NFE.io API
+    # ignores the header today, and the key never changes the retry rule.
+    def idempotency_header(key)
+      value = key.to_s
+      return {} if value.empty?
+      if value.match?(/[[:cntrl:]]/)
+        raise Nfe::InvalidRequestError,
+              "chave de idempotência (idempotency_key) não pode conter caracteres de controle"
+      end
+
+      { "Idempotency-Key" => value }
     end
 
     # Standard headers applied to every outgoing request.

@@ -70,10 +70,29 @@ in Nfe::Resources::ServiceInvoiceIssued => issued
 end
 ```
 
-:::tip Idempotência em retentativas
-Passe `idempotency_key:` para enviar o header `Idempotency-Key`. O SDK nunca
-refaz o POST sozinho; em um timeout, reinvoque `create` com a **mesma** chave
-para o servidor deduplicar e não emitir documento fiscal duplicado.
+:::tip Evite NFS-e duplicada
+O SDK não repete o `POST` de emissão quando ele pode ter chegado à API. Ele só
+repete quando a conexão nem abriu (`Nfe::ApiConnectionError#phase ==
+:not_established`). Depois de um timeout de leitura, um 5xx ou um 429, a nota
+pode existir: confira antes de reenviar.
+
+Envie `externalId` no payload. A API não emite duas NFS-e com o mesmo
+`externalId`. Um reenvio tem um de dois desfechos:
+
+- A primeira nota já foi gravada: o reenvio falha com HTTP 400
+  (`Nfe::InvalidRequestError`).
+- A primeira nota ainda está na fila: a API aceita o reenvio (HTTP 202, com
+  outro `invoice_id`). Essa nota termina em `IssueFailed`, com uma
+  `flow_message` que diz que o `externalId` já existe, e a API envia o webhook
+  de falha dela.
+
+Uma nota com `status` `Error` não conta nessa regra. Depois dela, a API aceita o
+mesmo `externalId` de novo, e a nova nota pode ser emitida. Por isso, uma busca
+pelo `externalId` pode achar mais de uma nota. As notas em `Error` não foram
+emitidas.
+
+O header `Idempotency-Key` (`idempotency_key:`) é enviado, mas a API o ignora
+hoje.
 :::
 
 ## Acompanhar até um estado terminal (polling)

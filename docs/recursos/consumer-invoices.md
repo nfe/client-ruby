@@ -65,10 +65,16 @@ in Nfe::Resources::ConsumerInvoiceIssued => issued
 end
 ```
 
-:::tip Idempotência
-`create` e `create_with_state_tax` aceitam `idempotency_key:` (header
-`Idempotency-Key`) e `request_options:`. Reutilize a mesma chave em retentativas
-para evitar emissão duplicada.
+:::tip Evite NFC-e duplicada
+O SDK não repete o `POST` de emissão quando ele pode ter chegado à API. Ele só
+repete quando a conexão nem abriu (`Nfe::ApiConnectionError#phase ==
+:not_established`). Depois de um timeout de leitura, um 5xx ou um 429, a nota
+pode existir: confira antes de reenviar.
+
+Informe série e número no payload. A API (ou a SEFAZ, com cStat 539) recusa o
+reenvio da mesma venda, então um reenvio indevido falha em vez de virar outra
+nota. `create` e `create_with_state_tax` aceitam `idempotency_key:` (header
+`Idempotency-Key`), mas a API o ignora hoje.
 :::
 
 ## Acompanhar até um estado terminal

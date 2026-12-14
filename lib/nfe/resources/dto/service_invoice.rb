@@ -59,7 +59,7 @@ module Nfe
     #
     # @param payload [Hash, nil] the response object.
     # @return [Nfe::ServiceInvoice, nil] +nil+ when +payload+ is +nil+.
-    # rubocop:disable Metrics/MethodLength, Metrics/AbcSize -- wide value-object mapping kept inline for Steep keyword-arg verification
+    # rubocop:disable-next Metrics/MethodLength, Metrics/AbcSize -- wide value-object mapping kept inline for Steep keyword-arg verification
     def self.from_api(payload)
       return nil if payload.nil?
 
@@ -91,6 +91,5 @@ module Nfe
         raw: payload
       )
     end
-    # rubocop:enable Metrics/MethodLength, Metrics/AbcSize
   end
 end

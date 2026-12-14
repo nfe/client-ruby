@@ -2,24 +2,33 @@
 
 module Nfe
   module Http
-    # Transport decorator that retries transient failures on idempotent
-    # requests. Wraps any +inner+ transport (any object responding to
-    # +call(request)+) and applies a {RetryPolicy}.
+    # Transport decorator that retries transient failures. Wraps any +inner+
+    # transport (any object responding to +call(request)+) and applies a
+    # {RetryPolicy}.
     #
-    # Retries happen on HTTP 429, HTTP 500-599, and network errors
-    # ({Nfe::ApiConnectionError}, including {Nfe::TimeoutError}) -- but ONLY
-    # when {Request#idempotent?} is true. A +POST+ without an +idempotency_key+
-    # is never retried, so an invoice is never re-issued automatically.
+    # What is retried depends on the HTTP method ({Request#idempotent?}) and,
+    # for network errors, on {Nfe::ApiConnectionError#phase}:
+    #
+    #   Method                   429   5xx   :not_established   :maybe_sent
+    #   GET, HEAD, PUT, DELETE   yes   yes   yes                yes
+    #   POST (with or no key)    no    no    yes                no
+    #
+    # A +POST+ is re-sent only when its connection never opened, so an invoice
+    # the API may have created is never re-issued automatically. The
+    # +idempotency_key+ does not change the rule: the NFE.io API ignores the
+    # +Idempotency-Key+ header today. A network error without an explicit
+    # phase counts as +:maybe_sent+. HTTP 4xx other than 429 is never retried,
+    # and every retry stays within the policy's +max_retries+.
     #
     # An integer +Retry-After+ header (seconds) overrides the computed backoff,
     # clamped to the policy's +max_delay+.
     #
     # When a duck-typed +logger+ (responding to +info+/+warn+/+error+) is
     # supplied, the decorator logs request start (+info+), retries (+warn+), and
-    # final failures (+error+). Sensitive headers are redacted via
-    # {Redactor.headers} and request/response BODIES are never logged. Every log
-    # call is wrapped in +rescue StandardError+ so logging can never break the
-    # request.
+    # final failures (+error+), with the failure phase of a network error.
+    # Sensitive headers are redacted via {Redactor.headers}, and request and
+    # response BODIES are never logged. Every log call is wrapped in
+    # +rescue StandardError+ so logging can never break the request.
     class RetryingTransport
       # @param inner    [#call] the wrapped transport
       # @param policy   [RetryPolicy] backoff policy
@@ -32,10 +41,10 @@ module Nfe
         @logger = logger
       end
 
-      # Execute +request+ through the inner transport, retrying transient
-      # failures on idempotent requests. Returns an {Nfe::Http::Response}; on a
+      # Execute +request+ through the inner transport, retrying the transient
+      # failures the rule above allows. Returns an {Nfe::Http::Response}; on a
       # non-retryable network failure (or after exhausting retries) re-raises
-      # the last {Nfe::ApiConnectionError}.
+      # the last {Nfe::ApiConnectionError}, with its phase unchanged.
       def call(request)
         log_start(request)
         attempt = 0
@@ -45,7 +54,7 @@ module Nfe
             response = @inner.call(request)
           rescue Nfe::ApiConnectionError => e
             attempt += 1
-            unless retry_again?(attempt, request)
+            unless retry_error_again?(attempt, request, e)
               log_final_error(request, error: e)
               raise
             end
@@ -74,10 +83,18 @@ module Nfe
 
       private
 
-      # An +attempt+ (1-based retry index) is permitted when it does not exceed
-      # the configured maximum and the request is idempotent.
+      # A status retry +attempt+ (1-based retry index) is permitted when it does
+      # not exceed the configured maximum and the request is idempotent.
       def retry_again?(attempt, request)
         attempt <= @policy.max_retries && request.idempotent?
+      end
+
+      # A network-error retry +attempt+ is permitted within the configured
+      # maximum when the request is idempotent, or when the failure proves the
+      # request never left the client (+:not_established+).
+      def retry_error_again?(attempt, request, error)
+        attempt <= @policy.max_retries &&
+          (request.idempotent? || error.phase == :not_established)
       end
 
       # Honor an integer +Retry-After+ (seconds), clamped to +max_delay+;
@@ -109,20 +126,23 @@ module Nfe
       def log_retry(request, attempt:, delay:, status: nil, error: nil)
         return unless @logger
 
-        reason = error ? "error=#{error.class}" : "status=#{status}"
+        reason = error ? error_detail(error) : "status=#{status}"
         safe_log do
           @logger.warn("nfe-io retry ##{attempt} in #{delay}s: " \
                        "#{request.method.to_s.upcase} #{request.url} #{reason}")
         end
       end
 
+      # The final-failure line carries only the method, URL, status (or error
+      # class and phase) and request id -- never the response body, which can
+      # echo a CNPJ or CPF.
       def log_final_error(request, response: nil, error: nil)
         return unless @logger
 
         detail = if error
-                   "error=#{error.class}"
+                   error_detail(error)
                  elsif response
-                   "status=#{response.status} body=#{truncate(response.body)}"
+                   status_detail(response)
                  else
                    "unknown failure"
                  end
@@ -131,11 +151,13 @@ module Nfe
         end
       end
 
-      def truncate(body, limit = 256)
-        return "" if body.nil?
+      def error_detail(error)
+        "error=#{error.class} phase=#{error.phase}"
+      end
 
-        string = body.to_s
-        string.bytesize > limit ? "#{string.byteslice(0, limit)}...(truncated)" : string
+      def status_detail(response)
+        request_id = Nfe::ErrorFactory.request_id(response)
+        request_id ? "status=#{response.status} request_id=#{request_id}" : "status=#{response.status}"
       end
 
       # Logging must never break the request.

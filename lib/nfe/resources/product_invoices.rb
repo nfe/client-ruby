@@ -44,6 +44,9 @@ module Nfe
       # @param company_id [String]
       # @param data [Hash] invoice payload (camelCase keys per the API).
       # @param idempotency_key [String, nil] sent as the +Idempotency-Key+ header.
+      #   The NFE.io API ignores it today. The SDK never re-sends a POST that may
+      #   have reached the API, with or without a key; see
+      #   {Nfe::ApiConnectionError#phase}.
       # @param request_options [Nfe::RequestOptions, nil] per-call overrides.
       # @return [ProductInvoicePending, ProductInvoiceIssued]
       def create(company_id:, data:, idempotency_key: nil, request_options: nil)
@@ -59,7 +62,8 @@ module Nfe
       # @param company_id [String]
       # @param state_tax_id [String]
       # @param data [Hash]
-      # @param idempotency_key [String, nil]
+      # @param idempotency_key [String, nil] sent as the +Idempotency-Key+
+      #   header; same rules as {#create}.
       # @param request_options [Nfe::RequestOptions, nil]
       # @return [ProductInvoicePending, ProductInvoiceIssued]
       def create_with_state_tax(company_id:, state_tax_id:, data:, idempotency_key: nil, request_options: nil)

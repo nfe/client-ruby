@@ -31,13 +31,19 @@ The resource SHALL target the `main` API family — host `https://api.nfe.io` (`
 
 The RTC layout SHALL be selected by the presence of the `ibsCbs` group in the payload — there is no header or query parameter. This is the same endpoint the classic `service_invoices` resource uses.
 
-`#create` SHALL additionally accept an optional `idempotency_key:` keyword (sent as the `Idempotency-Key` HTTP header for safe retries) and an optional `request_options:` keyword (an `Nfe::RequestOptions` from `add-client-core`, threaded into the request to override `api_key`/`base_url`/`timeout` per call). POST SHALL NOT be auto-retried by the transport.
+`#create` SHALL additionally accept an optional `idempotency_key:` keyword and an optional `request_options:` keyword (an `Nfe::RequestOptions` from `add-client-core`, threaded into the request to override `api_key`/`base_url`/`timeout` per call). The key SHALL be validated and sent as the `Idempotency-Key` HTTP header, as defined in `http-transport`; the API does not deduplicate on it today. The transport SHALL NOT re-send the `POST` once it may have reached the server, with or without a key.
 
 #### Scenario: Idempotency key forwarded as a header
 
 - **WHEN** `create(company_id:, data:, idempotency_key: "service-rtc-42")` is called
 - **THEN** the outgoing request SHALL carry the `Idempotency-Key: service-rtc-42` header
 - **AND** when `idempotency_key:` is omitted, no `Idempotency-Key` header SHALL be sent
+
+#### Scenario: Emission timeout is raised, not retried
+
+- **WHEN** `create(company_id:, data:, idempotency_key: "service-rtc-42")` times out while it waits for the response
+- **THEN** the SDK SHALL send the POST exactly once
+- **AND** it SHALL raise `Nfe::TimeoutError` whose `phase` is `:maybe_sent`
 
 #### Scenario: Per-call request options override the Client defaults
 
@@ -190,13 +196,19 @@ The resource SHALL target the `cte` API family (alias `:product_invoices`) — h
 
 The RTC layout SHALL be selected by the presence of the item-level `IBSCBS` group in the payload — there SHALL be no header or query parameter. This is the same endpoint the classic `product_invoices` resource uses. Emission SHALL be treated as asynchronous regardless of whether the API returns HTTP 201 or 202.
 
-Both `#create` and `#create_with_state_tax` SHALL additionally accept an optional `idempotency_key:` keyword (sent as the `Idempotency-Key` HTTP header for safe retries) and an optional `request_options:` keyword (an `Nfe::RequestOptions` from `add-client-core`, threaded into the request to override `api_key`/`base_url`/`timeout` per call). POST SHALL NOT be auto-retried by the transport.
+Both `#create` and `#create_with_state_tax` SHALL additionally accept an optional `idempotency_key:` keyword and an optional `request_options:` keyword (an `Nfe::RequestOptions` from `add-client-core`, threaded into the request to override `api_key`/`base_url`/`timeout` per call). The key SHALL be validated and sent as the `Idempotency-Key` HTTP header, as defined in `http-transport`; the API does not deduplicate on it today. The transport SHALL NOT re-send the `POST` once it may have reached the server, with or without a key.
 
 #### Scenario: Idempotency key forwarded as a header
 
 - **WHEN** `create(company_id:, data:, idempotency_key: "product-rtc-42")` is called
 - **THEN** the outgoing request SHALL carry the `Idempotency-Key: product-rtc-42` header
 - **AND** when `idempotency_key:` is omitted, no `Idempotency-Key` header SHALL be sent
+
+#### Scenario: Emission timeout is raised, not retried
+
+- **WHEN** `create(company_id:, data:, idempotency_key: "product-rtc-42")` times out while it waits for the response
+- **THEN** the SDK SHALL send the POST exactly once
+- **AND** it SHALL raise `Nfe::TimeoutError` whose `phase` is `:maybe_sent`
 
 #### Scenario: Per-call request options override the Client defaults
 

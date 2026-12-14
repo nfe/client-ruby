@@ -442,14 +442,22 @@ base para pegar toda a família, ou subclasses específicas para tratar casos.
 ```ruby
 begin
   client.service_invoices.create(company_id:, data:)
-rescue Nfe::RateLimitError => e
-  sleep(e.retry_after || 5); retry
 rescue Nfe::InvalidRequestError => e
   logger.warn(e.to_h)   # to_h é seguro para log (sem corpo/headers crus)
+rescue Nfe::ApiConnectionError => e
+  # e.phase: :not_established (o pedido não saiu) ou :maybe_sent (confira antes de reenviar)
 rescue Nfe::Error => e
   # rede comum: status_code, request_id, error_code, response_body, response_headers
 end
 ```
+
+> **Mudança na 1.2.0 — retentativa de `POST`:** o SDK não repete mais um `POST`
+> que pode ter chegado à API, com ou sem `idempotency_key:`. Um `POST` só é
+> repetido quando a conexão nem abriu (`Nfe::ApiConnectionError#phase ==
+> :not_established`). A API ignora o header `Idempotency-Key` hoje, então não
+> reenvie uma emissão depois de `Nfe::RateLimitError`, `Nfe::ServerError` ou
+> `:maybe_sent` sem conferir antes se a nota foi criada. Veja "Retentativas e
+> emissão segura" no `README.md`.
 
 | Classe `1.0` | Status HTTP | Quando |
 |---|---|---|
@@ -461,8 +469,8 @@ end
 | `Nfe::ConflictError` | 409 | conflito com o estado atual |
 | `Nfe::RateLimitError` | 429 | excesso de requisições (`#retry_after`) |
 | `Nfe::ServerError` | 5xx | falha do servidor |
-| `Nfe::ApiConnectionError` | — | falha de rede (DNS, conexão, TLS, reset) |
-| `Nfe::TimeoutError` | — | timeout (subclasse de `ApiConnectionError`) |
+| `Nfe::ApiConnectionError` | — | falha de rede (DNS, conexão, TLS, reset); expõe `#phase` desde a 1.2.0 |
+| `Nfe::TimeoutError` | — | timeout (subclasse de `ApiConnectionError`, com `#phase`) |
 | `Nfe::SignatureVerificationError` | — | assinatura de webhook inválida ou payload não-JSON |
 | `Nfe::ConfigurationError` | — | SDK mal configurado (chave ausente, `environment` inválido) — antes de qualquer HTTP |
 | `Nfe::InvoiceProcessingError` | — | resposta `202` sem `Location` utilizável |

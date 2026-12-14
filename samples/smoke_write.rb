@@ -4,18 +4,27 @@
 #
 # Dois blocos:
 #
-#   A) Caminhos de erro — NÃO gravam nada. Validam, contra respostas reais, o
-#      mapeamento de exceções do SDK: 401 -> AuthenticationError,
-#      404 -> NotFoundError, 422 -> InvalidRequestError. Rodam sempre.
+#   A) Caminhos de erro — NÃO gravam nada. Rodam sempre.
+#      - Validam, contra respostas reais, o mapeamento de exceções do SDK:
+#        401 -> AuthenticationError, 404 -> NotFoundError,
+#        422 -> InvalidRequestError.
+#      - Sonda do header Idempotency-Key: envia a cada rota de emissão (NF-e,
+#        NFC-e e NFS-e) um POST com JSON malformado, sem e com a chave. A API
+#        recusa o corpo antes de executar a rota (400), então nada é gravado.
+#        O mesmo 400 nos dois casos mostra que a borda da API deixa o header
+#        passar. A API ignora o header hoje: ela não deduplica emissões.
 #
-#   B) Emissão de NF-e + idempotência — GRAVAM um documento de teste
-#      (environmentType: "Test"). Só rodam com a trava SMOKE_WRITE=1, para
+#   B) Emissão de NF-e com Idempotency-Key — GRAVA um documento de teste
+#      (environmentType: "Test"). Só roda com a trava SMOKE_WRITE=1, para
 #      evitar emissão acidental.
 #
 # Pré-requisitos (samples/.env):
 #   NFE_API_KEY       — chave principal
 #   NFE_DATA_API_KEY  — chave de dados (opcional)
 #   NFE_COMPANY_ID    — empresa de teste habilitada para NF-e (host api.nfse.io)
+#
+# A sonda de NFS-e usa a primeira empresa da conta em "Development" no host
+# api.nfe.io, porque NFE_COMPANY_ID pode existir só na API de NF-e.
 #
 # Uso:
 #   ruby samples/smoke_write.rb              # só os caminhos de erro
@@ -96,6 +105,49 @@ def load_nfe_payload
   JSON.parse(File.read(path), symbolize_names: true)
 end
 
+# POST com JSON malformado ("{"). Usa Client#request (@api private) porque
+# nenhum recurso envia um corpo malformado. Devolve [status_code, title] do 400.
+def malformed_post(family, path, idempotency_key: nil)
+  $nfe.request(:post, family: family, path: path, body: "{",
+                      headers: { "Content-Type" => "application/json" },
+                      idempotency_key: idempotency_key)
+  raise "esperava HTTP 400, mas a API aceitou o corpo malformado"
+rescue Nfe::InvalidRequestError => e
+  title = begin
+    JSON.parse(e.response_body.to_s)["title"]
+  rescue JSON::ParserError
+    nil
+  end
+  [e.status_code, title]
+end
+
+# Compara status e title das duas respostas, não só a classe do erro: um 400
+# gerado pela borda também viraria Nfe::InvalidRequestError.
+def header_probe(label, family, path)
+  check("#{label}  Idempotency-Key passa pela borda (sem escrita)") do
+    without_key = malformed_post(family, path)
+    with_key = malformed_post(family, path, idempotency_key: "smoke-#{SecureRandom.uuid}")
+    raise "a resposta não veio do serviço (sem ProblemDetails): #{without_key.inspect}" if without_key[1].nil?
+    raise "respostas divergem: sem chave #{without_key.inspect}, com #{with_key.inspect}" if without_key != with_key
+
+    "mesmo #{without_key[0]} nos dois casos (title=#{without_key[1].inspect})"
+  end
+end
+
+# Páginas de 50: a API recusa pageCount acima de 50 com HTTP 400, e o
+# companies.list_each do SDK usa 100.
+def first_development_company
+  page_index = 0
+  loop do
+    page = $nfe.companies.list(page_index: page_index, page_count: 50)
+    found = page.data.find { |c| c.environment == "Development" }
+    return found.id if found
+    return nil if page.data.size < 50
+
+    page_index += 1
+  end
+end
+
 puts "Smoke test de ESCRITA — sandbox — nfe-io #{Nfe::VERSION}"
 
 company = $company_id.to_s.strip
@@ -120,8 +172,26 @@ expect_error("422  payload inválido -> InvalidRequestError", Nfe::InvalidReques
   $nfe.product_invoices.create(company_id: company, data: { environmentType: "Test" })
 end
 
+header_probe("NF-e ", :cte, "/v2/companies/#{company}/productinvoices")
+header_probe("NFC-e", :cte, "/v2/companies/#{company}/consumerinvoices")
+
+nfse_company = begin
+  first_development_company
+rescue Nfe::Error => e
+  puts "  \e[31m✗\e[0m NFS-e  falha ao listar empresas: #{e.class}"
+  FAIL << "NFS-e  listar empresas"
+  nil
+end
+if nfse_company
+  header_probe("NFS-e", :main, "/v1/companies/#{nfse_company}/serviceinvoices")
+else
+  puts "  \e[33m–\e[0m NFS-e  pulado: nenhuma empresa em Development na conta."
+end
+
 # ---------------------------------------------------------------------------
-# Bloco B — emissão de NF-e + idempotência (GRAVA doc de teste)
+# Bloco B — emissão de NF-e com Idempotency-Key (GRAVA doc de teste).
+# A API ignora o header hoje; o create com chave só prova que a emissão com o
+# header é aceita.
 # ---------------------------------------------------------------------------
 section "B) Emissão de NF-e de teste (grava documento)"
 
@@ -149,17 +219,6 @@ check("create  NF-e (environmentType: Test) -> Pending/Issued") do
 end
 
 if issued_invoice_id
-  check("idempotency-key reusado -> mesma NF-e (sem duplicar)") do
-    again = $nfe.product_invoices.create(
-      company_id: company, data: load_nfe_payload, idempotency_key: idempotency_key
-    )
-    repeated_id = again.issued? ? again.resource.id : again.invoice_id
-    same = repeated_id == issued_invoice_id
-    raise "id divergiu: #{repeated_id.inspect} != #{issued_invoice_id.inspect}" unless same
-
-    "mesmo invoice_id=#{repeated_id}"
-  end
-
   check("retrieve + poll até estado terminal (máx ~60s)") do
     final = nil
     20.times do
