@@ -7,7 +7,7 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
-## [1.2.0] - 2026-12-10
+## [1.2.0] - 2026-12-14
 
 > Corrige o risco de nota em duplicidade da issue
 > [nfe/client-ruby#20](https://github.com/nfe/client-ruby/issues/20): o SDK
