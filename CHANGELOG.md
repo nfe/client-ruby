@@ -7,6 +7,38 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+> Troca o cabeçalho da chave de API, como pede a issue
+> [nfe/client-ruby#24](https://github.com/nfe/client-ruby/issues/24): o SDK
+> enviava a chave no `X-NFE-APIKEY`, que a documentação não cita, e passa a
+> enviar `Authorization: <chave>`, a forma documentada.
+
+### Alterado
+
+- **Cabeçalho da chave de API**: o SDK passa a enviar a chave no cabeçalho
+  `Authorization`, sem prefixo (`Authorization: <chave>`), como mostra a
+  documentação da API. Da 1.0.0 à 1.2.1, ele enviava a chave no `X-NFE-APIKEY`,
+  que a documentação não cita. Agora nenhum pedido leva esse cabeçalho. A troca
+  vale para os 6 hosts, para as duas chaves (`api_key` e `data_api_key`) e para
+  a chave de `Nfe::RequestOptions#api_key`. A API pública do SDK não muda.
+  - Quem pode notar: testes com stub que conferem o nome do cabeçalho (WebMock,
+    VCR); filtros de log, de proxy ou de cassete que escondem a chave pelo nome
+    `X-NFE-APIKEY`; e gateways próprios, configurados em `base_url_overrides` ou
+    em `RequestOptions#base_url`, que usam ou reescrevem o `Authorization`.
+  - O que fazer: conferir e filtrar o `Authorization`. O logger do SDK já troca
+    o valor dos dois cabeçalhos por `[REDACTED]`.
+- **Cabeçalhos de credencial em `Client#request(headers:)`**: as entradas
+  `Authorization` e `X-NFE-APIKEY`, com o nome em qualquer grafia, como String
+  ou Symbol, viram uma entrada só, `Authorization`. Vale o `Authorization` de
+  `headers:`; sem ele, o `X-NFE-APIKEY` de `headers:`; sem os dois, a chave
+  resolvida. Quem passa `X-NFE-APIKEY` em `headers:` continua trocando a chave,
+  e o pedido leva uma credencial só. Para trocar a chave numa chamada, prefira
+  `request_options:`.
+- **Credencial nil em `Client#request(headers:)`**: uma entrada de credencial
+  com valor nil conta e não cai para a chave resolvida, então o pedido sai sem
+  credencial. Com o `X-NFE-APIKEY`, já era assim. Com o `Authorization`, é
+  novo: até a 1.2.1, um `Authorization` nil não tirava a chave, que saía no
+  `X-NFE-APIKEY`.
+
 ## [1.2.1] - 2026-12-14
 
 > Corrige a paginação de empresas da issue

@@ -74,7 +74,7 @@ RSpec.describe Nfe::Resources::ConsumerInvoices do
           company_id: "co", data: {},
           request_options: Nfe::RequestOptions.new(api_key: "tenant-key")
         )
-        expect(last_request.headers["X-NFE-APIKEY"]).to eq("tenant-key")
+        expect(last_request.headers["Authorization"]).to eq("tenant-key")
       end
     end
 

@@ -17,7 +17,7 @@ RSpec.describe "Nfe::Client per-call request options" do # rubocop:disable RSpec
 
     client.request(:get, family: :main, path: "/v1/companies", request_options: options)
 
-    expect(fake.requests.last.headers["X-NFE-APIKEY"]).to eq("tenant-key")
+    expect(fake.requests.last.headers["Authorization"]).to eq("tenant-key")
   end
 
   it "falls back to family resolution for nil fields" do
@@ -27,7 +27,7 @@ RSpec.describe "Nfe::Client per-call request options" do # rubocop:disable RSpec
     client.request(:get, family: :main, path: "/v1/companies", request_options: options)
 
     sent = fake.requests.last
-    expect(sent.headers["X-NFE-APIKEY"]).to eq("client-key")
+    expect(sent.headers["Authorization"]).to eq("client-key")
     expect(sent.base_url).to eq("https://api.nfe.io")
     expect(sent.read_timeout).to eq(90)
   end
@@ -40,7 +40,7 @@ RSpec.describe "Nfe::Client per-call request options" do # rubocop:disable RSpec
     client.request(:get, family: :main, path: "/v1/companies",
                          request_options: Nfe::RequestOptions.new(api_key: "tenant-b"))
 
-    keys = fake.requests.map { |r| r.headers["X-NFE-APIKEY"] }
+    keys = fake.requests.map { |r| r.headers["Authorization"] }
     expect(keys).to eq(%w[tenant-a tenant-b])
   end
 end

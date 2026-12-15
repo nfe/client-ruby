@@ -51,7 +51,7 @@ RSpec.describe Nfe::Resources::ProductInvoices do
                       request_options: Nfe::RequestOptions.new(api_key: "tenant"))
       expect(last_request.idempotency_key).to eq("k-1")
       expect(last_request.headers["Idempotency-Key"]).to eq("k-1")
-      expect(last_request.headers["X-NFE-APIKEY"]).to eq("tenant")
+      expect(last_request.headers["Authorization"]).to eq("tenant")
     end
 
     it "sends no Idempotency-Key header without a key" do

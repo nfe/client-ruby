@@ -181,13 +181,52 @@ RSpec.describe Nfe::Http::NetHttp do
   it "sends POST bodies and the configured headers to the wire" do
     server = CannedHttpServer.new(response: http_response(status_line: "201 Created"))
     transport.call(request_for(server, method: "POST", body: '{"a":1}',
-                                       headers: { "X-NFE-APIKEY" => "k123" }))
+                                       headers: { "Authorization" => "k123" }))
 
     raw = server.last_request
     expect(raw).to include("POST /v1/ping")
-    expect(raw.downcase).to include("x-nfe-apikey: k123")
+    expect(raw.downcase).to include("authorization: k123")
   ensure
     server.shutdown
+  end
+
+  describe "with Nfe::Client" do
+    # The whole path: the Client builds the headers, and NetHttp writes them.
+    def wire_lines(server, headers)
+      client = Nfe::Client.new(api_key: "configured-key")
+      client.request(:get, family: :main, path: "/v1/ping", headers: headers,
+                           request_options: Nfe::RequestOptions.new(base_url: server.base_url))
+      server.last_request.split("\r\n").map(&:downcase)
+    end
+
+    it "sends one Authorization line and no X-NFE-APIKEY line" do
+      server = CannedHttpServer.new(response: http_response(status_line: "200 OK", body: "{}"))
+      lines = wire_lines(server, { "x-nfe-apikey" => "caller-key" })
+
+      expect(lines.grep(/\Aauthorization:/)).to eq(["authorization: caller-key"])
+      expect(lines.grep(/\Ax-nfe-apikey:/)).to be_empty
+    ensure
+      server.shutdown
+    end
+
+    it "sends the configured key when the caller passes no credential header" do
+      server = CannedHttpServer.new(response: http_response(status_line: "200 OK", body: "{}"))
+      lines = wire_lines(server, {})
+
+      expect(lines.grep(/\Aauthorization:/)).to eq(["authorization: configured-key"])
+      expect(lines.grep(/\Ax-nfe-apikey:/)).to be_empty
+    ensure
+      server.shutdown
+    end
+
+    it "sends no credential line when the credential header is nil" do
+      server = CannedHttpServer.new(response: http_response(status_line: "200 OK", body: "{}"))
+      lines = wire_lines(server, { "X-NFE-APIKEY" => nil })
+
+      expect(lines.grep(/\A(authorization|x-nfe-apikey):/)).to be_empty
+    ensure
+      server.shutdown
+    end
   end
 
   it "sends only the request headers, never the idempotency_key member" do

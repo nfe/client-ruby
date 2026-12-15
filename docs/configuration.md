@@ -3,15 +3,15 @@ title: Configuração do cliente do SDK Ruby da NFE.io
 sidebar_label: Configuração
 sidebar_position: 2
 slug: configuracao
-description: Todas as opções do Nfe::Client e do Nfe::Configuration — chaves de API, timeouts, retries, modelo de duas chaves, sandbox vs. produção, TLS e proxy.
+description: Todas as opções do Nfe::Client e do Nfe::Configuration — chaves de API, timeouts, retries, modelo de duas chaves, cabeçalho da chave, sandbox vs. produção, TLS e proxy.
 ---
 
 # Configuração
 
 Esta página descreve como configurar o `Nfe::Client`: os argumentos aceitos
 diretamente no construtor, as opções avançadas que vivem em `Nfe::Configuration`,
-o fallback por variáveis de ambiente, o modelo de duas chaves e as configurações
-de rede (TLS e proxy).
+o fallback por variáveis de ambiente, o modelo de duas chaves, o cabeçalho que
+leva a chave e as configurações de rede (TLS e proxy).
 
 ## Argumentos de `Nfe::Client.new`
 
@@ -139,6 +139,31 @@ Quando nenhuma chave resolve para a família acessada, o SDK levanta
 A família `cte` (`api.nfse.io` — emissão de NF-e/NFC-e/CT-e e regras tributárias)
 **não** é uma família de dados: usa a `api_key`. Emissão é capacidade central,
 não consulta de dados.
+:::
+
+## Cabeçalho da chave
+
+O SDK envia a chave no cabeçalho `Authorization`, sem prefixo, como mostra a
+[documentação da API](https://nfe.io/docs/documentacao/nossa-plataforma/chaves-de-autenticacao/):
+
+```text
+Authorization: <chave>
+```
+
+Cada pedido leva uma credencial só: a chave da família ou a de
+`Nfe::RequestOptions#api_key`. Da versão 1.0.0 à 1.2.1, o SDK enviava a chave
+no cabeçalho `X-NFE-APIKEY`. A partir da 1.2.2, nenhum pedido leva esse
+cabeçalho.
+
+:::note Quem pode notar a troca
+- Testes com stub (WebMock, VCR) que conferem o nome do cabeçalho: passe a
+  conferir o `Authorization`.
+- Filtros de log, de proxy ou de cassete do VCR que escondem a chave pelo nome
+  `X-NFE-APIKEY`: inclua o `Authorization`. O logger do SDK já troca o valor
+  dos dois cabeçalhos por `[REDACTED]`.
+- Gateway próprio, configurado em `base_url_overrides` ou em
+  `RequestOptions#base_url`, que usa ou reescreve o `Authorization`: confira a
+  regra dele.
 :::
 
 ## Sandbox vs. Produção
