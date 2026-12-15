@@ -7,6 +7,8 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.2.2] - 2026-12-15
+
 > Troca o cabeçalho da chave de API, como pede a issue
 > [nfe/client-ruby#24](https://github.com/nfe/client-ruby/issues/24): o SDK
 > enviava a chave no `X-NFE-APIKEY`, que a documentação não cita, e passa a
@@ -252,7 +254,8 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 - Última versão da série `0.x` (legada, baseada em `rest-client`). Congelada, sem manutenção.
 
-[Não lançado]: https://github.com/nfe/client-ruby/compare/v1.2.1...HEAD
+[Não lançado]: https://github.com/nfe/client-ruby/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/nfe/client-ruby/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/nfe/client-ruby/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/nfe/client-ruby/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/nfe/client-ruby/compare/v1.0.0...v1.1.0
