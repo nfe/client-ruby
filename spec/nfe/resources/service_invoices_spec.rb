@@ -70,10 +70,10 @@ RSpec.describe Nfe::Resources::ServiceInvoices do
       opts = Nfe::RequestOptions.new(api_key: "tenant-key")
       invoices.create(company_id: "co_1", data: {}, request_options: opts)
 
-      expect(last_request.headers["X-NFE-APIKEY"]).to eq("tenant-key")
+      expect(last_request.headers["Authorization"]).to eq("tenant-key")
       transport.enqueue(json(status: 201, body: { "id" => "si_2" }.to_json))
       invoices.create(company_id: "co_1", data: {})
-      expect(last_request.headers["X-NFE-APIKEY"]).to eq("key")
+      expect(last_request.headers["Authorization"]).to eq("key")
     end
 
     it "rejects an empty company_id before HTTP" do

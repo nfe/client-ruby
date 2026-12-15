@@ -66,6 +66,11 @@ module Nfe
       product_invoices_rtc: Resources::ProductInvoicesRtc
     }.freeze
 
+    # Header names that carry the API key, in lowercase and in priority order:
+    # the caller's +Authorization+ wins over the caller's +X-NFE-APIKEY+.
+    CREDENTIAL_HEADERS = %w[authorization x-nfe-apikey].freeze
+    private_constant :CREDENTIAL_HEADERS
+
     # @return [Nfe::Configuration] the active configuration.
     attr_reader :configuration
 
@@ -123,6 +128,19 @@ module Nfe
     # and key plus the standard authorization and User-Agent headers. This is
     # the low-level escape hatch shared by every resource.
     #
+    # The key goes in the +Authorization+ header with no prefix: the header
+    # value is the key itself, as the NFE.io documentation shows. The request
+    # never carries +X-NFE-APIKEY+.
+    #
+    # Credential headers in +headers+, that is +Authorization+ and
+    # +X-NFE-APIKEY+ with the name in any casing, as a String or a Symbol,
+    # collapse into that single +Authorization+ entry. The caller's
+    # +Authorization+ wins over the caller's +X-NFE-APIKEY+, which wins over
+    # the resolved key. An entry counts when present: a nil value sends no
+    # credential and never falls back to the resolved key. To use another key
+    # for one call, prefer
+    # <tt>request_options: Nfe::RequestOptions.new(api_key: "...")</tt>.
+    #
     # A non-empty +idempotency_key+ is sent as the +Idempotency-Key+ header. A
     # key with a control character raises {Nfe::InvalidRequestError} before any
     # HTTP request. The key does not change the retry rule.
@@ -163,7 +181,7 @@ module Nfe
         method: method.to_s.upcase,
         base_url: base_url,
         path: path,
-        headers: default_headers(api_key).merge(headers).merge(idempotency_header(idempotency_key)),
+        headers: request_headers(api_key, headers, idempotency_key),
         query: query,
         body: body,
         open_timeout: configuration.open_timeout,
@@ -187,10 +205,44 @@ module Nfe
       { "Idempotency-Key" => value }
     end
 
-    # Standard headers applied to every outgoing request.
+    # The headers of one request: the standard headers, then the caller's,
+    # then the +Idempotency-Key+. The caller's credential headers collapse
+    # into the single +Authorization+ entry (see #credential_for), so the
+    # request carries one credential and no +X-NFE-APIKEY+, and
+    # +Request#headers+ matches the wire.
+    def request_headers(api_key, headers, idempotency_key)
+      credentials, others = headers.partition { |name, _| credential_header?(name) }
+      default_headers(credential_for(credentials, api_key))
+        .merge(others.to_h)
+        .merge(idempotency_header(idempotency_key))
+    end
+
+    # Whether the header +name+ (a String or a Symbol, in any casing) carries
+    # the API key.
+    def credential_header?(name)
+      CREDENTIAL_HEADERS.include?(name.to_s.downcase)
+    end
+
+    # The value of the +Authorization+ header. The caller's +Authorization+
+    # wins over the caller's +X-NFE-APIKEY+, which wins over the resolved
+    # +api_key+. An entry counts when present, even with a nil value: a nil
+    # value sends no credential, because Net::HTTP drops a nil header, and
+    # never falls back to the resolved key, so a nil tenant key cannot
+    # silently become the client's own key. Among entries with the same name
+    # in different casing, the last one wins, as in Net::HTTP.
+    def credential_for(credentials, api_key)
+      CREDENTIAL_HEADERS.each do |wanted|
+        entry = credentials.reverse.find { |name, _| name.to_s.downcase == wanted }
+        return entry.last if entry
+      end
+      api_key
+    end
+
+    # Standard headers applied to every outgoing request. The key goes in
+    # +Authorization+ with no prefix, as the NFE.io documentation shows.
     def default_headers(api_key)
       {
-        "X-NFE-APIKEY" => api_key,
+        "Authorization" => api_key,
         "User-Agent" => Http::UserAgent.build(configuration.user_agent_suffix),
         "Accept" => "application/json"
       }

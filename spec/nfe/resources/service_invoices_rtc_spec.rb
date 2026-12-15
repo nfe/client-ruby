@@ -104,11 +104,11 @@ RSpec.describe Nfe::Resources::ServiceInvoicesRtc do
       transport.enqueue(response(status: 201, body: { "id" => "si_rtc_1" }.to_json))
       opts = Nfe::RequestOptions.new(api_key: "tenant-key")
       resource.create(company_id: "co_1", data: rtc_payload, request_options: opts)
-      expect(last_request.headers["X-NFE-APIKEY"]).to eq("tenant-key")
+      expect(last_request.headers["Authorization"]).to eq("tenant-key")
 
       transport.enqueue(response(status: 201, body: { "id" => "si_rtc_2" }.to_json))
       resource.create(company_id: "co_1", data: rtc_payload)
-      expect(last_request.headers["X-NFE-APIKEY"]).to eq("key")
+      expect(last_request.headers["Authorization"]).to eq("key")
     end
 
     it "rejects an empty company_id before issuing any HTTP request" do

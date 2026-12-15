@@ -1,6 +1,7 @@
 module Nfe
   class Client
     RESOURCES: Hash[Symbol, untyped]
+    CREDENTIAL_HEADERS: Array[String]
 
     @configuration: Nfe::Configuration
     @resources: Hash[Symbol, untyped]
@@ -47,6 +48,10 @@ module Nfe
                         query: Hash[untyped, untyped], body: untyped,
                         headers: Hash[untyped, untyped], idempotency_key: String?,
                         request_options: Nfe::RequestOptions?) -> Nfe::Http::Request
+    def request_headers: (String? api_key, Hash[untyped, untyped] headers,
+                          String? idempotency_key) -> Hash[untyped, untyped]
+    def credential_header?: (untyped name) -> bool
+    def credential_for: (Array[[untyped, untyped]] credentials, String? api_key) -> untyped
     def idempotency_header: (untyped key) -> Hash[String, String]
     def default_headers: (String? api_key) -> Hash[String, untyped]
     def resource: (Symbol name) -> untyped

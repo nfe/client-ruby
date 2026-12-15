@@ -213,11 +213,21 @@ Every outgoing request SHALL carry a `User-Agent` header in the format `NFE.io R
 - **THEN** it SHALL return a string matching `NFE.io Ruby Client v1.0.0 ruby/3.3.0 (<platform>)`
 
 ### Requirement: API key authentication header
-The SDK SHALL authenticate requests using the `X-NFE-APIKEY` header carrying the API key. The header value SHALL be the API key provided on the `Request` (resolved per host family by `Nfe::Configuration` in `add-client-core`). The transport itself SHALL remain authentication-agnostic and send whatever auth header the `Request` carries.
+The SDK SHALL authenticate requests using the `Authorization` header carrying the API key verbatim, with no scheme prefix (no `Bearer`, no `Basic`), as the public NFE.io documentation shows (`Authorization: <key>`). The header value SHALL be the API key provided on the `Request` (resolved per host family by `Nfe::Configuration` in `add-client-core`). Every request issued through `Nfe::Client` SHALL carry at most one credential header, `Authorization`, and SHALL NOT carry an `X-NFE-APIKEY` header in any casing. It SHALL carry exactly one `Authorization` header unless the caller passes a credential entry whose value is nil (see the client-core requirement "Low-level request escape hatch"). The transport itself SHALL remain authentication-agnostic and send whatever auth header the `Request` carries.
 
 #### Scenario: API key header sent
-- **WHEN** a `Request` is built with header `X-NFE-APIKEY` set to the configured key
+- **WHEN** a `Request` is built with header `Authorization` set to the configured key
 - **THEN** the transport SHALL transmit that header verbatim to the wire
+
+#### Scenario: Client requests use only the documented header
+- **WHEN** an `Nfe::Client` configured with an `api_key` and a `data_api_key` issues one request to each of the six host families
+- **THEN** each request SHALL carry `Authorization` with the key of that family, with no prefix
+- **AND** no request SHALL carry an `X-NFE-APIKEY` header in any casing
+
+#### Scenario: One credential line on the wire
+- **WHEN** an `Nfe::Client` sends a request through the `Net::HTTP` transport with no credential entry in `headers:`, or with a lowercase `x-nfe-apikey` entry whose value is not nil
+- **THEN** the request on the wire SHALL contain exactly one `Authorization` line
+- **AND** it SHALL NOT contain an `X-NFE-APIKEY` line in any casing
 
 ### Requirement: Idempotency-Key slot
 The `Nfe::Http::Request` SHALL carry an optional `idempotency_key`. The member is informational: transports SHALL send only `Request#headers`. When a request is issued through `Nfe::Client` (every resource method) with a non-empty `idempotency_key`, the client SHALL add the key to the request headers as `Idempotency-Key`, so every transport sends it on every attempt. An absent or empty key SHALL produce no `Idempotency-Key` header. Before any HTTP request, the client SHALL reject a key whose string form contains a control character (including CR, LF, and NUL) by raising `Nfe::InvalidRequestError`, and SHALL NOT send the request. The key SHALL NOT change whether a request is retried. The NFE.io API does not deduplicate on this header today, and the SDK documentation SHALL NOT claim that it does.
@@ -276,7 +286,7 @@ The per-origin keep-alive connection pool inside `Nfe::Http::NetHttp` SHALL be g
 - **THEN** access to the per-origin connection cache SHALL be serialized by a `Mutex` and no two threads SHALL use the same underlying socket simultaneously
 
 ### Requirement: Per-call request option overrides
-The transport SHALL honor per-call overrides supplied by the resource layer via `Nfe::RequestOptions` (`Data.define` with `api_key`, `base_url`, `timeout`; defined in `add-client-core`). When a `Request` is built with such overrides, the transport SHALL use the overridden `base_url` and timeout for that single call and SHALL transmit the overridden API key in the `X-NFE-APIKEY` header, without mutating any global configuration or affecting other concurrent calls. This enables multi-tenant per-call API keys without constructing a second `Client`.
+The transport SHALL honor per-call overrides supplied by the resource layer via `Nfe::RequestOptions` (`Data.define` with `api_key`, `base_url`, `timeout`; defined in `add-client-core`). When a `Request` is built with such overrides, the transport SHALL use the overridden `base_url` and timeout for that single call and SHALL transmit the overridden API key in the `Authorization` header, without mutating any global configuration or affecting other concurrent calls. This enables multi-tenant per-call API keys without constructing a second `Client`.
 
 #### Scenario: Per-call base URL and timeout override
 - **WHEN** a single `Request` carries an overridden `base_url` and `read_timeout` derived from `Nfe::RequestOptions`
@@ -284,7 +294,7 @@ The transport SHALL honor per-call overrides supplied by the resource layer via 
 
 #### Scenario: Per-call API key override
 - **WHEN** a single `Request` carries an API key derived from a per-call `Nfe::RequestOptions`
-- **THEN** the transport SHALL send that key in `X-NFE-APIKEY` for that call only, enabling multi-tenant usage from one shared `Client`
+- **THEN** the transport SHALL send that key in `Authorization` for that call only, enabling multi-tenant usage from one shared `Client`
 
 ### Requirement: POST is retried only when the request never left the client
 The transport SHALL NOT automatically re-send a `POST` request once it may have reached the server. The NFE.io API creates a new fiscal document on every emission `POST`, can create it and still answer 5xx, and does not deduplicate on `Idempotency-Key`. A `POST` SHALL be retried only after a network error whose `phase` is `:not_established`. The rule SHALL apply to every `POST` the SDK sends, not only to emissions. A caller-supplied `idempotency_key` SHALL NOT change this rule, and the transport SHALL NOT generate a key on its own. For `POST`, this rule matches the NFE.io Python SDK and diverges deliberately from SDKs that retry `POST` on 5xx or timeouts. The README, the MIGRATION guide, the YARD of every emission method, the `docs/` pages, and the AI skill SHALL document the rule and SHALL state that the API ignores `Idempotency-Key` today.

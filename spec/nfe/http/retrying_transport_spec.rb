@@ -11,7 +11,7 @@ RSpec.describe Nfe::Http::RetryingTransport do
       method: "GET",
       base_url: "https://api.nfse.io",
       path: "/v2/companies/abc/productinvoices",
-      headers: { "X-NFE-APIKEY" => "secret-key", "Accept" => "application/json" },
+      headers: { "Authorization" => "secret-key", "Accept" => "application/json" },
       idempotency_key: idempotency_key
     )
   end
@@ -21,7 +21,7 @@ RSpec.describe Nfe::Http::RetryingTransport do
       method: "POST",
       base_url: "https://api.nfse.io",
       path: "/v2/companies/abc/productinvoices",
-      headers: { "X-NFE-APIKEY" => "secret-key" },
+      headers: { "Authorization" => "secret-key" },
       body: "{}",
       idempotency_key: idempotency_key
     )
