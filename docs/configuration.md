@@ -166,6 +166,23 @@ cabeçalho.
   regra dele.
 :::
 
+:::note Chave de API v2 (`brs_` e `brg_`)
+A chave v2 vai no mesmo lugar da chave v1. O formato da 1.2.2, sem prefixo, serve
+para as duas.
+
+Crie a chave para **uma assinatura só** (prefixo `brs_`). A chave `brg_`, criada
+para a conta inteira ou para mais de uma assinatura, não alcança as rotas do SDK:
+a API responde 403 `token.resource_out_of_scope` nas rotas de notas e 404
+`token.subscription_unresolved` nos webhooks da conta.
+
+Marque as permissões das operações que você usa. Ler empresas com `client.companies`
+exige **Consultar emitente** (`taxpayer:read`): sem ela, a API responde 403
+`token.permission_not_granted`. A leitura do certificado digital não está
+disponível para a chave v2.
+
+Veja [Criar uma chave de API](https://nfe.io/docs/documentacao/nossa-plataforma/chaves-de-api/criar-chave-de-api/).
+:::
+
 ## Sandbox vs. Produção
 
 :::warning A separação produção vs. teste fica na conta, não no SDK

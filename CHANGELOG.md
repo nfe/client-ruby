@@ -7,6 +7,11 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Documentação
+
+- **Chave de API v2 (`brs_` e `brg_`)**: o `docs/configuration.md` explica como criar a chave
+  para uma assinatura só, a permissão "Consultar emitente" e o que a chave v2 não lê.
+
 ## [1.2.2] - 2026-12-15
 
 > Troca o cabeçalho da chave de API, como pede a issue
